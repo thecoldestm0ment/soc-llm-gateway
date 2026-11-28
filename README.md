@@ -20,7 +20,33 @@ Why this design:
 
 ## Status
 
-**M1 (the gateway) is done.** Unit tests pass: 89 cases under ASan+UBSan, using a fake LLM.
+**M2 (evaluation tooling, metrics, UI) is built; the GPU runs are next.** All tests pass:
+103 C++ test cases under ASan+UBSan and 8 Python tests.
+- `ssh_line.cpp`: OpenSSH (sshd) lines → ECS (`event.action`, `user.name`, `source.ip`, ...).
+  Each line's format is detected, so one index can hold Sysmon and SSH lines.
+  - On the 800 real benchmark documents, the parsers read all but 478 of 436,455 lines (0.11%).
+    Those are edge lines cut to fit a token budget, and none of them is an answer line.
+- `tools/export_bench.py`: exports memory-cliff's S8 (Sysmon hash) and S6 (OpenSSH IP) tasks
+  for Llama 3.1 8B and Gemma 3 12B (800 tasks), plus memory-cliff's own whole-document answers
+  as a baseline. That baseline reproduces memory-cliff's published accuracies exactly.
+- `tools/socgw-bench`: runs `retrieve` or `stuff` per task and appends one JSON line per run
+  (fsync'd), so a run can be resumed. LLM errors such as context overflow are recorded and
+  the run continues. `--parse-only` measures parser coverage without an LLM.
+- `tools/bench_report.py`: grades with memory-cliff's scorer and reports, by length:
+  - accuracy and paired wins between methods;
+  - planner recall (was the answer line retrieved, and was it shown to the model);
+  - verifier precision;
+  - latency p50 and p95, and errors.
+- `GET /metrics` (Prometheus text, lock-free counters) and `GET /`, a single-file Q&A page.
+  The page shows the verdict badge, each IOC's verdict, the cited lines with IOCs highlighted,
+  the query, and stage timings. Log text is HTML-escaped (it is untrusted).
+
+The plan, the decisions and the server commands are in the project notes. Results will go to
+`docs/m2_results.md`, numbers only.
+
+### M1 (the gateway)
+
+**M1 is done.** Unit tests pass: 89 cases under ASan+UBSan, using a fake LLM.
 One smoke run on a real llama-server has been done.
 - `llm_http.cpp`: llama-server client (schema-constrained output, timings, typed errors, timeouts)
 - `query.cpp`, `query_exec.cpp`: restricted read-only query DSL (ECS fields, JSON schema) and its execution

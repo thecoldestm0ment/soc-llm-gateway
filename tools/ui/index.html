@@ -1,0 +1,164 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>soc-llm-gateway</title>
+<style>
+  :root {
+    --bg: #f6f7f9; --panel: #ffffff; --text: #1d2330; --muted: #5d6677; --line: #dde1e8;
+    --ok: #1a7f4b; --ok-bg: #e3f4ea; --bad: #b42318; --bad-bg: #fde8e6; --warn: #8a5a00; --warn-bg: #fdf1d6;
+    --neutral: #4b5565; --neutral-bg: #eceef2; --accent: #2457c5; --mono: ui-monospace, SFMono-Regular, Menlo, Consolas, monospace;
+    --seg1: #2457c5; --seg2: #7a8699; --seg3: #b26b00; --seg4: #1a7f4b;
+  }
+  @media (prefers-color-scheme: dark) {
+    :root {
+      --bg: #12151b; --panel: #1a1f27; --text: #e6e9ef; --muted: #9aa3b2; --line: #2c3340;
+      --ok: #56c98b; --ok-bg: #173526; --bad: #f2877c; --bad-bg: #3d1d1a; --warn: #e9b64f; --warn-bg: #3a2f14;
+      --neutral: #b3bac6; --neutral-bg: #262c36; --accent: #7aa2f7;
+      --seg1: #7aa2f7; --seg2: #9aa3b2; --seg3: #e9b64f; --seg4: #56c98b;
+    }
+  }
+  * { box-sizing: border-box; }
+  body { margin: 0; background: var(--bg); color: var(--text); font: 15px/1.5 system-ui, -apple-system, "Segoe UI", sans-serif; }
+  main { max-width: 980px; margin: 0 auto; padding: 20px 16px 48px; }
+  header { display: flex; align-items: baseline; justify-content: space-between; gap: 12px; flex-wrap: wrap; }
+  h1 { font-size: 20px; margin: 0; }
+  .sub { color: var(--muted); font-size: 13px; }
+  .pill { font-size: 12px; padding: 2px 10px; border-radius: 999px; background: var(--neutral-bg); color: var(--neutral); }
+  .panel { background: var(--panel); border: 1px solid var(--line); border-radius: 10px; padding: 16px; margin-top: 16px; }
+  textarea { width: 100%; min-height: 70px; resize: vertical; font: inherit; padding: 10px; border: 1px solid var(--line);
+             border-radius: 8px; background: var(--bg); color: var(--text); }
+  .row { display: flex; gap: 10px; align-items: center; flex-wrap: wrap; margin-top: 10px; }
+  select, button { font: inherit; padding: 7px 12px; border-radius: 8px; border: 1px solid var(--line); background: var(--panel); color: var(--text); }
+  button.primary { background: var(--accent); border-color: var(--accent); color: #fff; cursor: pointer; }
+  button.example { font-size: 12px; padding: 4px 10px; cursor: pointer; color: var(--muted); }
+  .badge { display: inline-block; font-weight: 600; font-size: 13px; padding: 3px 12px; border-radius: 999px; }
+  .verified { background: var(--ok-bg); color: var(--ok); }
+  .rejected, .fabricated, .swapped, .wrong_algorithm { background: var(--bad-bg); color: var(--bad); }
+  .unbound, .no_target, .ambiguous_target { background: var(--warn-bg); color: var(--warn); }
+  .no_ioc, .none { background: var(--neutral-bg); color: var(--neutral); }
+  .answer { font-size: 17px; margin: 10px 0 4px; word-break: break-word; }
+  .meta { color: var(--muted); font-size: 13px; }
+  table { width: 100%; border-collapse: collapse; font-size: 13px; margin-top: 8px; }
+  th, td { text-align: left; padding: 6px 8px; border-bottom: 1px solid var(--line); vertical-align: top; }
+  td.mono, .mono { font-family: var(--mono); font-size: 12px; word-break: break-all; }
+  .line { font-family: var(--mono); font-size: 12px; background: var(--bg); border: 1px solid var(--line); border-radius: 6px;
+          padding: 8px; margin-top: 6px; white-space: pre-wrap; word-break: break-all; }
+  mark { border-radius: 3px; padding: 0 2px; }
+  mark.verified { background: var(--ok-bg); color: var(--ok); }
+  mark.bad { background: var(--bad-bg); color: var(--bad); }
+  .bar { display: flex; height: 14px; border-radius: 4px; overflow: hidden; background: var(--neutral-bg); margin-top: 8px; }
+  .bar span { display: block; height: 100%; }
+  .legend { display: flex; gap: 14px; flex-wrap: wrap; font-size: 12px; color: var(--muted); margin-top: 6px; }
+  .legend i { display: inline-block; width: 10px; height: 10px; border-radius: 2px; margin-right: 4px; vertical-align: -1px; }
+  pre { margin: 6px 0 0; font-family: var(--mono); font-size: 12px; white-space: pre-wrap; word-break: break-all; }
+  h2 { font-size: 14px; margin: 18px 0 4px; color: var(--muted); font-weight: 600; text-transform: uppercase; letter-spacing: .04em; }
+  .err { color: var(--bad); }
+</style>
+</head>
+<body>
+<main>
+  <header>
+    <div><h1>soc-llm-gateway</h1>
+      <div class="sub">Ask about the indexed log. Every hash and IP in the answer is checked against its source event.</div></div>
+    <span class="pill" id="health">checking…</span>
+  </header>
+
+  <section class="panel">
+    <form id="ask">
+      <textarea id="question" placeholder="e.g. Which destination IP addresses did processes connect to on port 443?" required></textarea>
+      <div class="row">
+        <select id="mode"><option value="retrieve">retrieve (search first)</option><option value="stuff">stuff (whole log, baseline)</option></select>
+        <button class="primary" type="submit" id="go">Ask</button>
+        <button class="example" type="button">Which destination IP addresses did processes connect to on port 443?</button>
+        <button class="example" type="button">From which IP address did alice log in with a public key?</button>
+      </div>
+    </form>
+  </section>
+
+  <section class="panel" id="result" hidden></section>
+</main>
+<script>
+"use strict";
+const esc = s => String(s ?? "").replace(/[&<>"']/g, c => ({"&":"&amp;","<":"&lt;",">":"&gt;","\"":"&quot;","'":"&#39;"}[c]));
+const $ = id => document.getElementById(id);
+
+async function health() {
+  try {
+    const h = await (await fetch("/health")).json();
+    $("health").textContent = `${h.events} events · LLM ${h.llm ? "up" : "down"}`;
+  } catch { $("health").textContent = "gateway unreachable"; }
+}
+
+// Escape the raw line, then mark each IOC value (case-insensitive) with its verdict colour.
+function highlight(raw, items) {
+  let html = esc(raw);
+  for (const it of items) {
+    const v = esc(it.value);
+    if (!v) continue;
+    const cls = it.verdict === "verified" ? "verified" : "bad";
+    const lower = html.toLowerCase(), needle = v.toLowerCase();
+    let out = "", at = 0, i;
+    while ((i = lower.indexOf(needle, at)) !== -1) {
+      out += html.slice(at, i) + `<mark class="${cls}">` + html.slice(i, i + v.length) + "</mark>";
+      at = i + v.length;
+    }
+    html = out + html.slice(at);
+  }
+  return html;
+}
+
+function timings(t) {
+  const parts = [["plan", t.plan_ms, "--seg1"], ["query", t.query_ms, "--seg2"], ["reason", t.reason_ms, "--seg3"], ["verify", t.verify_ms, "--seg4"]];
+  const total = Math.max(t.total_ms || 0, 1e-9);
+  const bar = parts.map(([, ms, c]) => `<span style="width:${Math.max(0, 100 * ms / total)}%;background:var(${c})"></span>`).join("");
+  const legend = parts.map(([n, ms, c]) => `<span><i style="background:var(${c})"></i>${n} ${ms < 10 ? ms.toFixed(2) : Math.round(ms)} ms</span>`).join("");
+  return `<div class="bar">${bar}</div><div class="legend">${legend}<span>total ${Math.round(t.total_ms)} ms</span></div>`;
+}
+
+function render(j) {
+  const v = j.verification || {};
+  const items = v.items || [];
+  let h = `<div><span class="badge ${esc(j.verdict)}">${esc(j.verdict)}</span>
+           <span class="meta"> · ${esc(j.mode)} · checked by ${esc(v.mode)} · ${j.retrieved.total} events found, ${j.context_included} shown to the model</span></div>
+           <div class="answer">${esc(j.answer.text)}</div>`;
+  if (j.answer.truncated) h += `<div class="err">The answer was cut at the token limit.</div>`;
+  if (j.query_error) h += `<div class="err">Query rejected: ${esc(j.query_error)}</div>`;
+  if (v.bad_citations && v.bad_citations.length) h += `<div class="err">Cited events the model was not shown: ${esc(v.bad_citations.join(", "))}</div>`;
+  if (items.length) {
+    // a distance needs an anchor: the target event, or at least one valid cited event
+    const anchored = v.mode === "target" || (j.answer.evidence || []).length > (v.bad_citations || []).length;
+    h += `<h2>Values in the answer</h2><table><tr><th>type</th><th>value</th><th>verdict</th><th>found in events</th><th>line distance</th></tr>` +
+      items.map(it => `<tr><td>${esc(it.type)}</td><td class="mono">${esc(it.value)}</td><td><span class="badge ${esc(it.verdict)}">${esc(it.verdict)}</span></td>
+        <td class="mono">${esc((it.source_events || []).join(", "))}</td><td>${it.verdict === "swapped" && anchored ? esc(it.line_distance) : ""}</td></tr>`).join("") + `</table>`;
+  }
+  if (j.citations && j.citations.length) {
+    h += `<h2>Cited log lines</h2>` + j.citations.map(c => `<div class="meta">E#${c.id} · line ${c.line_no + 1}</div><div class="line">${highlight(c.raw, items)}</div>`).join("");
+  }
+  if (j.query) h += `<h2>Query the model wrote</h2><pre>${esc(JSON.stringify(j.query, null, 2))}</pre>`;
+  h += `<h2>Time</h2>${timings(j.timings)}`;
+  $("result").innerHTML = h;
+  $("result").hidden = false;
+}
+
+$("ask").addEventListener("submit", async e => {
+  e.preventDefault();
+  $("go").disabled = true;
+  $("result").hidden = false;
+  $("result").innerHTML = `<div class="meta">Asking…</div>`;
+  try {
+    const res = await fetch("/ask", {method: "POST", headers: {"Content-Type": "application/json"},
+      body: JSON.stringify({question: $("question").value, mode: $("mode").value})});
+    const j = await res.json();
+    if (!res.ok) $("result").innerHTML = `<div class="err">HTTP ${res.status}: ${esc(j.error)}</div>`;
+    else render(j);
+  } catch (err) {
+    $("result").innerHTML = `<div class="err">${esc(err)}</div>`;
+  } finally { $("go").disabled = false; }
+});
+document.querySelectorAll("button.example").forEach(b => b.addEventListener("click", () => { $("question").value = b.textContent; }));
+health();
+</script>
+</body>
+</html>

@@ -1,8 +1,13 @@
 #include "server_routes.hpp"
 
 #include <charconv>
+#include <memory>
+
+#include "metrics.hpp"
 
 namespace socgw {
+
+extern const char* const kUiHtml;  // tools/ui/index.html, embedded at build time
 
 namespace {
 
@@ -49,13 +54,23 @@ std::optional<ServerArgs> parse_server_args(int argc, const char* const* argv, s
 }
 
 void add_routes(httplib::Server& server, Llm& llm, const Index& idx, const AskOptions& opt) {
+    auto metrics = std::make_shared<Metrics>();  // shared by the routes, lives as long as they do
+
+    server.Get("/", [](const httplib::Request&, httplib::Response& res) {
+        res.set_content(kUiHtml, "text/html; charset=utf-8");
+    });
+
+    server.Get("/metrics", [&idx, metrics](const httplib::Request&, httplib::Response& res) {
+        res.set_content(metrics->render(idx.size()), "text/plain; version=0.0.4");
+    });
+
     server.Get("/health", [&](const httplib::Request&, httplib::Response& res) {
         res.set_content(nlohmann::json{{"ok", true}, {"events", idx.size()}, {"llm", llm.healthy()}}.dump(),
                         "application/json");
     });
 
     // opt is copied: callers may pass a temporary, and the route outlives this call
-    server.Post("/ask", [&llm, &idx, opt](const httplib::Request& req, httplib::Response& res) {
+    server.Post("/ask", [&llm, &idx, opt, metrics](const httplib::Request& req, httplib::Response& res) {
         nlohmann::json body;
         try {
             body = nlohmann::json::parse(req.body);
@@ -70,8 +85,10 @@ void add_routes(httplib::Server& server, Llm& llm, const Index& idx, const AskOp
         if (!mode) return error(res, 400, "\"mode\" must be retrieve or stuff");
         try {
             const auto result = ask(llm, idx, body["question"].get<std::string>(), *mode, opt);
+            metrics->record(result);
             res.set_content(to_json(result, idx).dump(), "application/json");
         } catch (const LlmError& e) {
+            metrics->record_error(e.kind);
             error(res, e.kind == LlmError::Kind::timeout ? 504 : 502, e.what());
         } catch (const std::exception& e) {
             error(res, 500, e.what());

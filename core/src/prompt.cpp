@@ -72,6 +72,8 @@ std::vector<ChatMessage> planner_messages(std::string_view question, std::string
         "- limit is 1-50; use a small limit when the question asks about one event.\n"
         "- Copy names, numbers and times from the question exactly. process.start is the process creation time\n"
         "  as written in the question (e.g. 2019-03-12 11:00:00.123).\n"
+        "- sshd lines have event.action: accepted_publickey, accepted_password, failed_password, invalid_user,\n"
+        "  disconnect, connection_closed, auth_failure, reverse_mapping_failed or other; the client is source.ip.\n"
         "Fields you may use:\n" + fields +
         "Examples:\n"
         "Q: What is the SHA256 hash of the process C:\\Windows\\System32\\cmd.exe started at 2019-03-12 11:00:00.123 "
@@ -85,7 +87,11 @@ std::vector<ChatMessage> planner_messages(std::string_view question, std::string
         "{\"field\": \"event.code\", \"op\": \"eq\", \"values\": [\"3\"]}], \"answer_field\": \"destination.ip\", \"limit\": 20}\n"
         "Q: Which processes started between 11:00 and 11:05 on 2019-03-12?\n"
         "A: {\"filters\": [{\"field\": \"event.code\", \"op\": \"eq\", \"values\": [\"1\"]}], "
-        "\"time\": {\"from\": \"2019-03-12 11:00:00.000000\", \"to\": \"2019-03-12 11:05:00.000000\"}, \"limit\": 50}";
+        "\"time\": {\"from\": \"2019-03-12 11:00:00.000000\", \"to\": \"2019-03-12 11:05:00.000000\"}, \"limit\": 50}\n"
+        "Q: From which IP address did alice log in with a public key?\n"
+        "A: {\"filters\": [{\"field\": \"user.name\", \"op\": \"eq\", \"values\": [\"alice\"]}, "
+        "{\"field\": \"event.action\", \"op\": \"eq\", \"values\": [\"accepted_publickey\"]}], "
+        "\"answer_field\": \"source.ip\", \"limit\": 5}";
     return {{"system", std::move(system)}, {"user", std::string(question)}};
 }
 

@@ -46,7 +46,7 @@ TEST_CASE("planner_examples_are_valid_queries") {
         CHECK_NOTHROW(parse_query(nlohmann::json::parse(json_text)));
         ++examples;
     }
-    CHECK(examples == 3);
+    CHECK(examples == 4);
 }
 
 TEST_CASE("reasoner_tags_lines_with_ids") {

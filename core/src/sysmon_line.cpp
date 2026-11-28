@@ -1,5 +1,7 @@
 #include "socgw/sysmon_line.hpp"
 
+#include "socgw/ssh_line.hpp"
+
 #include <algorithm>
 #include <array>
 #include <cctype>
@@ -140,8 +142,10 @@ Fields to_ecs(const Fields& sysmon) {
 }
 
 Event make_event(uint32_t id, uint32_t line_no, std::string raw) {
-    auto parsed = parse_sysmon_line(raw);
-    Fields fields = parsed ? to_ecs(*parsed) : Fields{};
+    // a Sysmon "Name=value" line, else an sshd syslog line, else no fields
+    Fields fields;
+    if (auto sysmon = parse_sysmon_line(raw)) fields = to_ecs(*sysmon);
+    else if (auto ssh = parse_ssh_line(raw)) fields = std::move(*ssh);
     return Event{id, line_no, std::move(raw), std::move(fields)};
 }
 

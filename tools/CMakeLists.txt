@@ -6,10 +6,24 @@ target_compile_options(socgw_eval PRIVATE -Wall -Wextra -Wpedantic)
 add_executable(socgw-eval eval_main.cpp)
 target_link_libraries(socgw-eval PRIVATE socgw_eval)
 
-add_library(socgw_server_lib server_routes.cpp)
+# tools/ui/index.html is compiled in (one self-contained page; no files to deploy next to the binary)
+file(READ ${CMAKE_CURRENT_SOURCE_DIR}/ui/index.html SOCGW_UI_HTML)
+configure_file(${CMAKE_CURRENT_SOURCE_DIR}/ui/ui_html.cpp.in ${CMAKE_CURRENT_BINARY_DIR}/ui_html.cpp @ONLY)
+set_property(DIRECTORY APPEND PROPERTY CMAKE_CONFIGURE_DEPENDS ${CMAKE_CURRENT_SOURCE_DIR}/ui/index.html)
+
+add_library(socgw_server_lib server_routes.cpp metrics.cpp ${CMAKE_CURRENT_BINARY_DIR}/ui_html.cpp)
 target_include_directories(socgw_server_lib PUBLIC ${CMAKE_CURRENT_SOURCE_DIR})
 target_link_libraries(socgw_server_lib PUBLIC socgw_core socgw_httplib)
 target_compile_options(socgw_server_lib PRIVATE -Wall -Wextra -Wpedantic)
+
+add_library(socgw_bench_lib bench.cpp)
+target_include_directories(socgw_bench_lib PUBLIC ${CMAKE_CURRENT_SOURCE_DIR})
+target_link_libraries(socgw_bench_lib PUBLIC socgw_core)
+target_compile_options(socgw_bench_lib PRIVATE -Wall -Wextra -Wpedantic)
+
+add_executable(socgw-bench bench_main.cpp)
+target_link_libraries(socgw-bench PRIVATE socgw_bench_lib)
+target_compile_options(socgw-bench PRIVATE -Wall -Wextra -Wpedantic)
 
 add_executable(socgw-server server_main.cpp)
 target_link_libraries(socgw-server PRIVATE socgw_server_lib)

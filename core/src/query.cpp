@@ -48,6 +48,7 @@ const std::vector<std::string_view>& query_fields() {
         "dll.path", "dll.hash.sha256",
         "source.ip", "source.port", "destination.ip", "destination.port",
         "file.path",
+        "event.action", "process.name", "message",  // sshd lines (event.action: accepted_publickey, ...)
     };
     return f;
 }
