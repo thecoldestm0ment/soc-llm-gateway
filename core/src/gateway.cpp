@@ -1,0 +1,176 @@
+#include "socgw/gateway.hpp"
+
+namespace socgw {
+
+namespace {
+
+using Clock = std::chrono::steady_clock;
+
+double ms_since(Clock::time_point t0) {
+    return std::chrono::duration<double, std::milli>(Clock::now() - t0).count();
+}
+
+// The planner's query, or the reason it was rejected.
+std::optional<Query> try_parse(const std::string& content, std::string& error) {
+    try {
+        return parse_query(nlohmann::json::parse(content));
+    } catch (const QueryError& e) {
+        error = e.what();
+    } catch (const nlohmann::json::exception& e) {
+        error = std::string("not valid JSON: ") + e.what();
+    }
+    return std::nullopt;
+}
+
+ChatResult call(Llm& llm, std::vector<ChatMessage> messages, const nlohmann::json& schema, int max_tokens,
+                std::chrono::milliseconds timeout) {
+    ChatRequest req;
+    req.messages = std::move(messages);
+    req.json_schema = schema;
+    req.max_tokens = max_tokens;
+    req.timeout = timeout;
+    return llm.chat(req);
+}
+
+void reason(Llm& llm, const Index& idx, std::string_view question, AskResult& r, const Context& ctx,
+            std::chrono::milliseconds timeout, int max_tokens) {
+    r.context_included = ctx.included;
+    r.reasoner_called = true;
+    auto c = call(llm, ctx.messages, answer_json_schema(), max_tokens, timeout);
+    r.timings.reason_ms += c.wall_ms;
+    r.timings.reason_prompt_tokens += c.prompt_tokens;
+    r.answer_truncated = c.finish_reason == "length";
+    r.answer = parse_answer(c.content);
+    (void)idx;
+    (void)question;
+}
+
+// An @timestamp of the log, so the planner writes time ranges in the log's own format.
+std::string_view timestamp_example(const Index& idx) {
+    for (const Event& e : idx.events())
+        for (const auto& [field, value] : e.fields)
+            if (field == "@timestamp") return value;
+    return {};
+}
+
+}  // namespace
+
+std::string_view to_string(Mode m) { return m == Mode::retrieve ? "retrieve" : "stuff"; }
+
+std::optional<Mode> parse_mode(std::string_view s) {
+    if (s == "retrieve") return Mode::retrieve;
+    if (s == "stuff") return Mode::stuff;
+    return std::nullopt;
+}
+
+AskResult ask(Llm& llm, const Index& idx, std::string_view question, Mode mode, const AskOptions& opt) {
+    const auto t_start = Clock::now();
+    AskResult r;
+    r.mode = mode;
+
+    if (mode == Mode::stuff) {
+        r.retrieved.ids.resize(idx.size());
+        for (uint32_t i = 0; i < idx.size(); ++i) r.retrieved.ids[i] = i;
+        r.retrieved.total = idx.size();
+        reason(llm, idx, question, r, stuff_messages(question, idx), opt.stuff_timeout, opt.answer_max_tokens);
+        const auto t_v = Clock::now();
+        r.verification = verify_cited(idx, r.answer.evidence, r.retrieved.ids, r.answer.text);
+        r.verification_mode = "cited";
+        r.timings.verify_ms = ms_since(t_v);
+        r.timings.total_ms = ms_since(t_start);
+        return r;
+    }
+
+    // 1. plan, with one retry on a rejected query
+    auto messages = planner_messages(question, timestamp_example(idx));
+    std::string error;
+    for (int attempt = 0; attempt < 2 && !r.query; ++attempt) {
+        auto c = call(llm, messages, query_json_schema(), opt.plan_max_tokens, opt.plan_timeout);
+        ++r.timings.plan_calls;
+        r.timings.plan_ms += c.wall_ms;
+        r.timings.plan_prompt_tokens += c.prompt_tokens;
+        r.query = try_parse(c.content, error);
+        if (!r.query) {
+            messages.push_back({"assistant", c.content});
+            messages.push_back({"user", "That query was rejected: " + error + "\nReply with a corrected query (JSON only)."});
+        }
+    }
+    if (!r.query) {
+        r.query_error = error;
+        r.answer = Answer{"The question could not be turned into a valid query.", {}, true, true};
+        r.timings.total_ms = ms_since(t_start);
+        return r;
+    }
+
+    // 2. search
+    const auto t_q = Clock::now();
+    r.retrieved = run_query(idx, *r.query);
+    r.timings.query_ms = ms_since(t_q);
+    if (r.retrieved.ids.empty()) {
+        r.answer = Answer{"No matching events.", {}, true, true};
+        r.timings.total_ms = ms_since(t_start);
+        return r;
+    }
+
+    // 3. reason over the lines that fit
+    const Context ctx = reasoner_messages(question, idx, r.retrieved.ids, opt.max_context_chars);
+    reason(llm, idx, question, r, ctx, opt.reason_timeout, opt.answer_max_tokens);
+
+    // 4. verify
+    const auto t_v = Clock::now();
+    if (r.query->answer_field && is_ioc_field(*r.query->answer_field) && r.retrieved.total == 1) {
+        r.verification = verify_target(idx, r.retrieved.ids[0], *r.query->answer_field, r.answer.text);
+        r.verification_mode = "target";
+    } else {
+        const std::span<const uint32_t> shown(r.retrieved.ids.data(), ctx.included);
+        r.verification = verify_cited(idx, r.answer.evidence, shown, r.answer.text);
+        r.verification_mode = "cited";
+    }
+    r.timings.verify_ms = ms_since(t_v);
+    r.timings.total_ms = ms_since(t_start);
+    return r;
+}
+
+nlohmann::json to_json(const AskResult& r, const Index& idx) {
+    nlohmann::json items = nlohmann::json::array();
+    for (const auto& i : r.verification.items) {
+        items.push_back({{"type", std::string(to_string(i.ioc.type))},
+                         {"value", i.ioc.value},
+                         {"verdict", std::string(to_string(i.verdict))},
+                         {"source_events", i.source_events},
+                         {"line_distance", i.line_distance}});
+    }
+    nlohmann::json citations = nlohmann::json::array();
+    for (uint32_t id : r.answer.evidence) {
+        if (id >= idx.size()) continue;
+        const Event& e = idx.event(id);
+        citations.push_back({{"id", e.id}, {"line_no", e.line_no}, {"raw", e.raw}});
+    }
+    const auto& t = r.timings;
+    return {
+        {"mode", std::string(to_string(r.mode))},
+        {"verdict", std::string(to_string(r.verification.verdict))},
+        {"answer",
+         {{"text", r.answer.text}, {"evidence", r.answer.evidence}, {"not_found", r.answer.not_found},
+          {"parsed", r.answer.parsed}, {"truncated", r.answer_truncated}}},
+        {"query", r.query ? to_json(*r.query) : nlohmann::json(nullptr)},
+        {"query_error", r.query_error},
+        {"retrieved", {{"ids", r.retrieved.ids}, {"total", r.retrieved.total}}},
+        {"context_included", r.context_included},
+        {"reasoner_called", r.reasoner_called},
+        {"verification",
+         {{"mode", r.verification_mode},
+          {"verdict", std::string(to_string(r.verification.verdict))},
+          {"target_event", r.verification.target_event ? nlohmann::json(*r.verification.target_event)
+                                                        : nlohmann::json(nullptr)},
+          {"bad_citations", r.verification.bad_citations},
+          {"items", items}}},
+        {"citations", citations},
+        {"timings",
+         {{"plan_ms", t.plan_ms}, {"query_ms", t.query_ms}, {"reason_ms", t.reason_ms}, {"verify_ms", t.verify_ms},
+          {"total_ms", t.total_ms}, {"plan_calls", t.plan_calls}, {"plan_prompt_tokens", t.plan_prompt_tokens},
+          {"reason_prompt_tokens", t.reason_prompt_tokens}}},
+    };
+}
+
+}  // namespace socgw

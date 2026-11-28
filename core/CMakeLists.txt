@@ -5,6 +5,12 @@ add_library(socgw_core
   src/index.cpp
   src/verify.cpp
   src/names.cpp
+  src/llm_http.cpp
+  src/query.cpp
+  src/query_exec.cpp
+  src/prompt.cpp
+  src/gateway.cpp
 )
 target_include_directories(socgw_core PUBLIC ${CMAKE_CURRENT_SOURCE_DIR}/include)
+target_link_libraries(socgw_core PUBLIC socgw_third_party PRIVATE socgw_httplib)
 target_compile_options(socgw_core PRIVATE -Wall -Wextra -Wpedantic)

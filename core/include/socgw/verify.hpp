@@ -48,6 +48,7 @@ struct Result {
     AnswerVerdict verdict;
     std::optional<uint32_t> target_event;  // set when exactly one event matches
     std::vector<Item> items;               // one per IOC of the answer, in answer order
+    std::vector<uint32_t> bad_citations;   // verify_cited: cited ids the model was not shown
 };
 
 // Rules, in order:
@@ -58,6 +59,20 @@ struct Result {
 //  3. Answer: no IOC -> no_ioc; all items verified and one of them has the type of
 //     expect_field (sha256 for *.sha256, ...) -> verified; otherwise rejected.
 Result verify(const Index& idx, const Target& target, std::string_view answer);
+
+// Rules 2 and 3 for a target given by id (verify() finds the target, then calls this).
+Result verify_target(const Index& idx, uint32_t target_event, std::string_view expect_field, std::string_view answer);
+
+// For questions without one target event: is each IOC of the answer bound to an event the
+// answer cites as evidence?
+//  - verified: bound in a cited event that is also in `retrieved` (what the model was shown)
+//  - swapped: bound only in other events (line_distance: to the nearest valid cited event, 0 if none)
+//  - unbound / fabricated: as in verify()
+// Cited ids outside `retrieved` go to Result::bad_citations and make the answer rejected.
+// Answer: bad citations -> rejected; no IOC -> no_ioc; all items verified -> verified;
+// otherwise rejected. target_event stays empty; wrong_algorithm is not used.
+Result verify_cited(const Index& idx, std::span<const uint32_t> cited, std::span<const uint32_t> retrieved,
+                    std::string_view answer);
 
 std::string_view to_string(ItemVerdict v);
 std::string_view to_string(AnswerVerdict v);

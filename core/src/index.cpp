@@ -56,6 +56,8 @@ const Event& Index::event(uint32_t id) const {
     return events_[id];
 }
 
+std::span<const Event> Index::events() const { return events_; }
+
 size_t Index::size() const { return events_.size(); }
 
 std::span<const uint32_t> Index::find(std::string_view field, std::string_view value) const {

@@ -6,11 +6,19 @@ add_executable(socgw_tests
   test_index.cpp
   test_verify.cpp
   test_eval_mapping.cpp
+  test_llm_http.cpp
+  test_query.cpp
+  test_query_exec.cpp
+  test_prompt.cpp
+  test_verify_cited.cpp
+  test_gateway.cpp
+  test_server.cpp
 )
-target_link_libraries(socgw_tests PRIVATE socgw_core socgw_eval socgw_third_party)
+target_link_libraries(socgw_tests PRIVATE socgw_core socgw_eval socgw_server_lib socgw_httplib socgw_third_party)
 
 # One ctest entry per file (ctest -R ioc runs test_ioc.cpp only), through doctest's
 # source-file filter.
-foreach(name smoke sysmon_line ioc index verify eval_mapping)
+foreach(name smoke sysmon_line ioc index verify eval_mapping llm_http query query_exec prompt verify_cited
+             gateway server)
   add_test(NAME ${name} COMMAND socgw_tests --source-file=*test_${name}.cpp)
 endforeach()

@@ -31,6 +31,7 @@ public:
     static Index build(std::vector<Event> events);
 
     const Event& event(uint32_t id) const;
+    std::span<const Event> events() const;  // all events, in id order
     size_t size() const;
 
     // Ids of the events whose ECS `field` equals `value` exactly. Hash and IP fields compare

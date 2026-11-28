@@ -18,7 +18,27 @@ Why this design:
 - Most of their wrong answers are hashes copied from a different event.
 - Commercial SOC assistants also query first, then let the model read the results.
 
-## Status: M0 done (offline verifier)
+## Status
+
+**M1 (the gateway) is done.** Unit tests pass: 89 cases under ASan+UBSan, using a fake LLM.
+One smoke run on a real llama-server has been done.
+- `llm_http.cpp`: llama-server client (schema-constrained output, timings, typed errors, timeouts)
+- `query.cpp`, `query_exec.cpp`: restricted read-only query DSL (ECS fields, JSON schema) and its execution
+- `prompt.cpp`: planner and reasoner prompts; log lines go inside `<logs>` as data only
+- `gateway.cpp`: `ask()` in two modes. `retrieve` plans, searches, reasons and verifies; `stuff` is
+  the whole-log baseline.
+- `tools/socgw-server`: `/health`, `/ask`, `/events/<id>`. It binds to localhost by default.
+
+The smoke run used a tiny CPU model and showed:
+- every planner output passed validation;
+- queries took under 2 ms;
+- the verifier rejected a citation to an event the model had not been shown;
+- the small model still writes wrong filters.
+
+Details: [docs/m1_smoke.md](docs/m1_smoke.md). Next (M2): Llama 3.1 8B on GPUs, planner recall,
+and retrieve vs. stuff on the S8/S6 tasks.
+
+### M0 (offline verifier)
 
 The M0 core is in `core/src/`:
 - `sysmon_line.cpp`: Sysmon line parser and ECS mapping
@@ -44,12 +64,26 @@ ctest --preset asan -R ioc        # one test file
 
 Presets: `debug`, `release`, `asan` (AddressSanitizer + UBSan).
 
+## Run the gateway
+
+```bash
+# llama-server (llama.cpp) on 127.0.0.1:8090, then:
+PYTHONPATH=/root/memory-cliff /root/memory-cliff/.venv/bin/python tools/render_sysmon.py \
+    --csv /root/memory-cliff/data/sysmon/evtx_data.csv --out data/private/sysmon_lines.txt
+./build/release/tools/socgw-server --log data/private/sysmon_lines.txt --llm http://127.0.0.1:8090
+curl -s -X POST http://127.0.0.1:8100/ask -H 'Content-Type: application/json' \
+    -d '{"question": "Which destination IPs did powershell.exe connect to?", "mode": "retrieve"}'
+```
+
+The server listens on 127.0.0.1:8100 only and has no authentication. To reach it from another
+machine, use an SSH tunnel (`ssh -L 8100:127.0.0.1:8100 <server>`) rather than `--host 0.0.0.0`.
+
 ## Offline evaluation (private data)
 
 ```bash
 PYTHONPATH=/root/memory-cliff /root/memory-cliff/.venv/bin/python tools/export_s8_eval.py \
     --work /root/memcliff-server/posthoc_b5 --out data/private/s8_eval.jsonl
-./build/release/socgw-eval data/private/s8_eval.jsonl
+./build/release/tools/socgw-eval data/private/s8_eval.jsonl
 ```
 
 ## Data policy
