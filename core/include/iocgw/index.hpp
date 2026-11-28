@@ -2,14 +2,20 @@
 
 #include <cstddef>
 #include <cstdint>
+#include <functional>
 #include <span>
 #include <string>
 #include <string_view>
+#include <unordered_map>
 #include <vector>
 
 #include "iocgw/event.hpp"
 
 namespace iocgw {
+
+// True for the ECS fields whose values are IOCs: *.hash.*, *.pe.imphash, *.ip. Their values
+// are stored and compared in lowercase.
+bool is_ioc_field(std::string_view field);
 
 // An IOC value bound to one field of one event.
 struct IocRef {
@@ -40,10 +46,18 @@ public:
     bool occurs_in_text(std::string_view normalized_value) const;
 
 private:
-    // TODO(you): choose the storage. A v0 suggestion:
-    //   std::vector<Event> events_;
-    //   field+value -> ids, value -> IocRefs (std::unordered_map with a transparent hash
-    //   so string_view lookups do not allocate).
+    // Transparent hash: lookups by string_view without building a std::string key.
+    struct Hash {
+        using is_transparent = void;
+        size_t operator()(std::string_view s) const noexcept { return std::hash<std::string_view>{}(s); }
+    };
+    template <class V>
+    using Map = std::unordered_map<std::string, V, Hash, std::equal_to<>>;
+
+    std::vector<Event> events_;
+    Map<std::vector<uint32_t>> by_field_value_;  // field + '\x1f' + value -> ascending event ids
+    Map<std::vector<IocRef>> by_ioc_;            // lowercase IOC value -> bound fields
+    std::vector<std::string> lower_raw_;         // raw lines in lowercase, for occurs_in_text
 };
 
 }  // namespace iocgw

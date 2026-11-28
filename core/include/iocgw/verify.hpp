@@ -33,7 +33,7 @@ struct Item {
     std::vector<uint32_t> source_events;  // events holding the value in a hash/IP field, ascending
                                           // ids (verified, wrong_algorithm, swapped); empty otherwise
     int line_distance = 0;  // swapped: line_no of the nearest source event minus the target's
-                            // (negative = before the target); 0 otherwise
+                            // (negative = before the target; a tie goes to the earlier line); 0 otherwise
 };
 
 enum class AnswerVerdict {

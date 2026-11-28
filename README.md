@@ -13,14 +13,20 @@ Why this design:
 - Most of their wrong answers are hashes copied from a different event.
 - Commercial SOC assistants also query first, then let the model read the results.
 
-## Status: M0 (offline verifier)
+## Status: M0 done (offline verifier)
 
-The skeleton and the unit tests are in place. The core functions are still to be written, so
-the tests fail until they are:
-- `core/src/sysmon_line.cpp`: Sysmon line parser and ECS mapping
-- `core/src/ioc.cpp`: IOC extraction
-- `core/src/index.cpp`: the index
-- `core/src/verify.cpp`: the event-aware verifier
+The M0 core is in `core/src/`:
+- `sysmon_line.cpp`: Sysmon line parser and ECS mapping
+- `ioc.cpp`: hand-written IOC scanner (hash type by length, defanged IPv4, basic IPv6)
+- `index.cpp`: field and IOC index
+- `verify.cpp`: event-aware verifier
+
+Results on 800 real LLM answers from memory-cliff:
+- **192 of 192** wrong answers were blocked, each with a reason and a source line.
+- **0 of 608** correct answers were blocked.
+
+This checks the verifier against an independent grader. It is not yet a measurement of the
+full LLM pipeline (that comes in M1–M2). Details and caveats: [docs/m0_results.md](docs/m0_results.md).
 
 ## Build and test
 
