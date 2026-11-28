@@ -68,4 +68,4 @@ All under `third_party/`:
 
 ## License
 
-To be decided.
+MIT (see [LICENSE](LICENSE)). Third-party code under third_party/ keeps its own MIT licenses.
