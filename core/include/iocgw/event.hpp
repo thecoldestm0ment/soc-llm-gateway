@@ -1,0 +1,23 @@
+#pragma once
+
+#include <cstdint>
+#include <string>
+#include <utility>
+#include <vector>
+
+namespace iocgw {
+
+// One (name, value) pair. Event::fields uses ECS names (process.pid, process.hash.sha256, ...);
+// parse_sysmon_line returns Sysmon names (ProcessId, Hashes, ...).
+using Field = std::pair<std::string, std::string>;
+using Fields = std::vector<Field>;
+
+// One normalized log event: one line of the input.
+struct Event {
+    uint32_t id = 0;       // position in the Index (0, 1, 2, ...)
+    uint32_t line_no = 0;  // line number in the source document (0-based)
+    std::string raw;       // the original line, unchanged
+    Fields fields;         // ECS names; a name may repeat; empty if the line did not parse
+};
+
+}  // namespace iocgw
