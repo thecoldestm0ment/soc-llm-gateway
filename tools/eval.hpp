@@ -9,9 +9,9 @@
 
 #include <nlohmann/json.hpp>
 
-#include "iocgw/event.hpp"
+#include "socgw/event.hpp"
 
-namespace iocgw::eval {
+namespace socgw::eval {
 
 struct Record {
     std::string key, model_id, kv;
@@ -41,4 +41,4 @@ void add(Report& report, const Record& r);
 
 nlohmann::json to_json(const Report& report);
 
-}  // namespace iocgw::eval
+}  // namespace socgw::eval

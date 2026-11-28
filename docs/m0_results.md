@@ -13,7 +13,7 @@ four groups of 200:
 **Labels.** Each answer is labelled by memory-cliff's independent Python grader
 (`s8_error_kind`).
 
-**Verifier input.** For every answer, `iocgw-eval`:
+**Verifier input.** For every answer, `socgw-eval`:
 1. indexes the document the model saw (151,352 log lines in all);
 2. finds the asked event from the question's fields (`process.executable`, `process.start`,
    `process.pid`);
@@ -85,7 +85,7 @@ optimization target (M2+, with a benchmark).
 PYTHONPATH=/root/memory-cliff /root/memory-cliff/.venv/bin/python tools/export_s8_eval.py \
     --work /root/memcliff-server/posthoc_b5 --out data/private/s8_eval.jsonl
 cmake --preset release && cmake --build --preset release
-./build/release/tools/iocgw-eval data/private/s8_eval.jsonl
+./build/release/tools/socgw-eval data/private/s8_eval.jsonl
 ```
 
 Unit tests: 35 cases and 158 assertions, all passing under ASan and UBSan

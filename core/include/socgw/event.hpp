@@ -5,7 +5,7 @@
 #include <utility>
 #include <vector>
 
-namespace iocgw {
+namespace socgw {
 
 // One (name, value) pair. Event::fields uses ECS names (process.pid, process.hash.sha256, ...);
 // parse_sysmon_line returns Sysmon names (ProcessId, Hashes, ...).
@@ -20,4 +20,4 @@ struct Event {
     Fields fields;         // ECS names; a name may repeat; empty if the line did not parse
 };
 
-}  // namespace iocgw
+}  // namespace socgw

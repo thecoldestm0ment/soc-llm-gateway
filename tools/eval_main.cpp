@@ -1,4 +1,4 @@
-// iocgw-eval <records.jsonl> [--report <out.json>]
+// socgw-eval <records.jsonl> [--report <out.json>]
 // Verifies every exported S8 trial and prints the summary; writes the full report as JSON
 // (default: data/private/s8_eval_report.json, which must stay private).
 
@@ -14,20 +14,20 @@ int main(int argc, char** argv) {
         std::string a = argv[i];
         if (a == "--report" && i + 1 < argc) out = argv[++i];
         else if (in.empty()) in = a;
-        else { std::cerr << "usage: iocgw-eval <records.jsonl> [--report <out.json>]\n"; return 2; }
+        else { std::cerr << "usage: socgw-eval <records.jsonl> [--report <out.json>]\n"; return 2; }
     }
-    if (in.empty()) { std::cerr << "usage: iocgw-eval <records.jsonl> [--report <out.json>]\n"; return 2; }
+    if (in.empty()) { std::cerr << "usage: socgw-eval <records.jsonl> [--report <out.json>]\n"; return 2; }
 
     std::ifstream f(in);
     if (!f) { std::cerr << "cannot read " << in << "\n"; return 1; }
-    iocgw::eval::Report report;
+    socgw::eval::Report report;
     std::string line;
     size_t n = 0;
     while (std::getline(f, line)) {
         if (line.empty()) continue;
         ++n;
         try {
-            iocgw::eval::add(report, iocgw::eval::parse_record(nlohmann::json::parse(line)));
+            socgw::eval::add(report, socgw::eval::parse_record(nlohmann::json::parse(line)));
         } catch (const std::exception& e) {
             std::cerr << "record " << n << ": " << e.what() << "\n";
             return 1;
@@ -45,7 +45,7 @@ int main(int argc, char** argv) {
     }
     std::ofstream o(out);
     if (!o) { std::cerr << "cannot write " << out << "\n"; return 1; }
-    o << iocgw::eval::to_json(report).dump(2) << "\n";
+    o << socgw::eval::to_json(report).dump(2) << "\n";
     std::cout << "report: " << out << "\n";
     return 0;
 }

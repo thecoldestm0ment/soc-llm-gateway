@@ -1,7 +1,7 @@
-#include "iocgw/ioc.hpp"
-#include "iocgw/verify.hpp"
+#include "socgw/ioc.hpp"
+#include "socgw/verify.hpp"
 
-namespace iocgw {
+namespace socgw {
 
 std::string_view to_string(IocType type) {
     switch (type) {
@@ -37,4 +37,4 @@ std::string_view to_string(AnswerVerdict v) {
     return "?";
 }
 
-}  // namespace iocgw
+}  // namespace socgw

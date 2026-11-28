@@ -1,10 +1,10 @@
 #include "eval.hpp"
 
-#include "iocgw/index.hpp"
-#include "iocgw/sysmon_line.hpp"
-#include "iocgw/verify.hpp"
+#include "socgw/index.hpp"
+#include "socgw/sysmon_line.hpp"
+#include "socgw/verify.hpp"
 
-namespace iocgw::eval {
+namespace socgw::eval {
 
 Record parse_record(const nlohmann::json& j) {
     Record r;
@@ -68,4 +68,4 @@ nlohmann::json to_json(const Report& report) {
             {"by_condition", by_condition}};
 }
 
-}  // namespace iocgw::eval
+}  // namespace socgw::eval

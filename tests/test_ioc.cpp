@@ -1,9 +1,9 @@
 #include <doctest/doctest.h>
 
 #include "fixtures.hpp"
-#include "iocgw/ioc.hpp"
+#include "socgw/ioc.hpp"
 
-using namespace iocgw;
+using namespace socgw;
 
 TEST_CASE("no_md5_inside_sha256") {
     auto v = extract_iocs("hash: " + std::string(64, 'A') + ".");

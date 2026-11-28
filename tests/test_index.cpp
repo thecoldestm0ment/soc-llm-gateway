@@ -1,10 +1,10 @@
 #include <doctest/doctest.h>
 
 #include "fixtures.hpp"
-#include "iocgw/index.hpp"
-#include "iocgw/sysmon_line.hpp"
+#include "socgw/index.hpp"
+#include "socgw/sysmon_line.hpp"
 
-using namespace iocgw;
+using namespace socgw;
 
 namespace {
 Index fixture_index() {

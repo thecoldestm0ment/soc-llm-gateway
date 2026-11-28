@@ -3,7 +3,7 @@
 #include "eval.hpp"
 #include "fixtures.hpp"
 
-using namespace iocgw;
+using namespace socgw;
 
 namespace {
 eval::Record record(std::string output, std::string label) {

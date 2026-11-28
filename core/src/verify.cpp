@@ -1,11 +1,11 @@
-#include "iocgw/verify.hpp"
+#include "socgw/verify.hpp"
 
 #include <algorithm>
 #include <cstdlib>
 #include <iterator>
 #include <limits>
 
-namespace iocgw {
+namespace socgw {
 
 namespace {
 
@@ -93,4 +93,4 @@ Result verify(const Index& idx, const Target& target, std::string_view answer) {
     return res;
 }
 
-}  // namespace iocgw
+}  // namespace socgw

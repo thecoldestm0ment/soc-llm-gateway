@@ -5,7 +5,7 @@
 #include <string_view>
 #include <vector>
 
-namespace iocgw {
+namespace socgw {
 
 enum class IocType { md5, sha1, sha256, hex_other, ipv4, ipv6 };
 
@@ -26,4 +26,4 @@ std::vector<Ioc> extract_iocs(std::string_view text);
 
 std::string_view to_string(IocType type);
 
-}  // namespace iocgw
+}  // namespace socgw

@@ -8,8 +8,8 @@
 #include <string_view>
 #include <vector>
 
-#include "iocgw/event.hpp"
-#include "iocgw/ioc.hpp"
+#include "socgw/event.hpp"
+#include "socgw/ioc.hpp"
 
 namespace fx {
 
@@ -64,7 +64,7 @@ inline std::vector<std::string> doc_lines() {
     return {line_proc_a(), line_dll_b(), line_proc_b(), line_net()};
 }
 
-inline iocgw::Fields target_a_where() {
+inline socgw::Fields target_a_where() {
     return {{"process.executable", CMD}, {"process.start", "2019-03-12 11:00:00.123"}, {"process.pid", "4242"}};
 }
 
@@ -73,19 +73,19 @@ inline std::string lower(std::string s) {
     return s;
 }
 
-inline bool has(const iocgw::Fields& f, std::string_view key, std::string_view value) {
+inline bool has(const socgw::Fields& f, std::string_view key, std::string_view value) {
     return std::any_of(f.begin(), f.end(), [&](const auto& p) { return p.first == key && p.second == value; });
 }
 
-inline bool has_key(const iocgw::Fields& f, std::string_view key) {
+inline bool has_key(const socgw::Fields& f, std::string_view key) {
     return std::any_of(f.begin(), f.end(), [&](const auto& p) { return p.first == key; });
 }
 
-inline bool has_key_prefix(const iocgw::Fields& f, std::string_view prefix) {
+inline bool has_key_prefix(const socgw::Fields& f, std::string_view prefix) {
     return std::any_of(f.begin(), f.end(), [&](const auto& p) { return p.first.starts_with(prefix); });
 }
 
-inline std::vector<std::string> values(const std::vector<iocgw::Ioc>& v) {
+inline std::vector<std::string> values(const std::vector<socgw::Ioc>& v) {
     std::vector<std::string> out;
     for (const auto& i : v) out.push_back(i.value);
     return out;

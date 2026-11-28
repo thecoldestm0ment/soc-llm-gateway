@@ -1,6 +1,6 @@
-#include "iocgw/sysmon_line.hpp"
+#include "socgw/sysmon_line.hpp"
 
-namespace iocgw {
+namespace socgw {
 
 // memory-cliff memcliff/sysmon.py SYSMON_FIELDS, same order (the order fields appear in a line).
 const std::vector<std::string_view>& sysmon_fields() {
@@ -24,4 +24,4 @@ const std::vector<std::string_view>& sysmon_fields() {
     return fields;
 }
 
-}  // namespace iocgw
+}  // namespace socgw

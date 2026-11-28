@@ -1,10 +1,15 @@
-# iocgw (working name)
+# soc-llm-gateway
 
 An on-prem LLM gateway for security logs, in C++. A local model (llama.cpp) answers an analyst's
 questions about logs. The gateway first looks the events up in its own index, gives the model
 only a small context, and then checks every IOC in the answer (hashes, IPs) against the
 original events. It flags values that belong to another event (swapped) or appear nowhere
 (fabricated), and shows the source line.
+
+A note on terms: strictly, an IOC (indicator of compromise) is a value known to be malicious.
+The values this tool checks are any hashes and IPs in the logs, whatever their verdict. STIX
+calls these "observables". This README uses "IOC" in its common, looser sense. The code is
+namespaced `socgw`.
 
 Why this design:
 - Our own measurements on real Sysmon and OpenSSH logs: local 8–12B models fail when a whole
@@ -44,7 +49,7 @@ Presets: `debug`, `release`, `asan` (AddressSanitizer + UBSan).
 ```bash
 PYTHONPATH=/root/memory-cliff /root/memory-cliff/.venv/bin/python tools/export_s8_eval.py \
     --work /root/memcliff-server/posthoc_b5 --out data/private/s8_eval.jsonl
-./build/release/iocgw-eval data/private/s8_eval.jsonl
+./build/release/socgw-eval data/private/s8_eval.jsonl
 ```
 
 ## Data policy

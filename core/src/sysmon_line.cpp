@@ -1,11 +1,11 @@
-#include "iocgw/sysmon_line.hpp"
+#include "socgw/sysmon_line.hpp"
 
 #include <algorithm>
 #include <array>
 #include <cctype>
 #include <string>
 
-namespace iocgw {
+namespace socgw {
 
 namespace {
 
@@ -145,4 +145,4 @@ Event make_event(uint32_t id, uint32_t line_no, std::string raw) {
     return Event{id, line_no, std::move(raw), std::move(fields)};
 }
 
-}  // namespace iocgw
+}  // namespace socgw

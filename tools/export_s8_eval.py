@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""Export memory-cliff batch-5 S8 trials as iocgw-eval records (one JSON object per line).
+"""Export memory-cliff batch-5 S8 trials as socgw-eval records (one JSON object per line).
 
 The records hold documents and answers made from EVTX-ATTACK-SAMPLES (GPL-3.0): write them
 under data/private/ only (git-ignored) and never publish them.

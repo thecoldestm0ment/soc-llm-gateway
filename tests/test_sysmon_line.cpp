@@ -1,9 +1,9 @@
 #include <doctest/doctest.h>
 
 #include "fixtures.hpp"
-#include "iocgw/sysmon_line.hpp"
+#include "socgw/sysmon_line.hpp"
 
-using namespace iocgw;
+using namespace socgw;
 
 TEST_CASE("parses_values_with_spaces_and_equals") {
     auto f = parse_sysmon_line(R"(EventID=1 ProcessId=4242 Image=C:\a b.exe CommandLine=a.exe /x=1 --y z User=LAB\u)");

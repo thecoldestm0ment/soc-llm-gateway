@@ -1,10 +1,10 @@
-#include "iocgw/index.hpp"
+#include "socgw/index.hpp"
 
 #include <algorithm>
 #include <cctype>
 #include <stdexcept>
 
-namespace iocgw {
+namespace socgw {
 
 namespace {
 
@@ -77,4 +77,4 @@ bool Index::occurs_in_text(std::string_view normalized_value) const {
                        [&](const std::string& line) { return line.find(needle) != std::string::npos; });
 }
 
-}  // namespace iocgw
+}  // namespace socgw

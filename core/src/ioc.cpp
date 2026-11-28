@@ -1,9 +1,9 @@
-#include "iocgw/ioc.hpp"
+#include "socgw/ioc.hpp"
 
 #include <array>
 #include <cctype>
 
-namespace iocgw {
+namespace socgw {
 
 namespace {
 
@@ -148,4 +148,4 @@ std::vector<Ioc> extract_iocs(std::string_view text) {
     return out;
 }
 
-}  // namespace iocgw
+}  // namespace socgw

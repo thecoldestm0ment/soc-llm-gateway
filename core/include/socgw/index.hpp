@@ -9,9 +9,9 @@
 #include <unordered_map>
 #include <vector>
 
-#include "iocgw/event.hpp"
+#include "socgw/event.hpp"
 
-namespace iocgw {
+namespace socgw {
 
 // True for the ECS fields whose values are IOCs: *.hash.*, *.pe.imphash, *.ip. Their values
 // are stored and compared in lowercase.
@@ -60,4 +60,4 @@ private:
     std::vector<std::string> lower_raw_;         // raw lines in lowercase, for occurs_in_text
 };
 
-}  // namespace iocgw
+}  // namespace socgw

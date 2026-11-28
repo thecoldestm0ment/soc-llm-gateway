@@ -6,9 +6,9 @@
 #include <string_view>
 #include <vector>
 
-#include "iocgw/event.hpp"
+#include "socgw/event.hpp"
 
-namespace iocgw {
+namespace socgw {
 
 // The Sysmon field names a line may have, in the order they appear in a line
 // (memory-cliff memcliff/sysmon.py SYSMON_FIELDS).
@@ -34,4 +34,4 @@ Fields to_ecs(const Fields& sysmon);
 // (its raw text is kept, so Index::occurs_in_text still sees it).
 Event make_event(uint32_t id, uint32_t line_no, std::string raw);
 
-}  // namespace iocgw
+}  // namespace socgw

@@ -1,7 +1,7 @@
 #include <doctest/doctest.h>
 
 #include "fixtures.hpp"
-#include "iocgw/sysmon_line.hpp"
+#include "socgw/sysmon_line.hpp"
 
 TEST_CASE("smoke: fixtures have the lengths their names say") {
     CHECK(fx::SHA256_A.size() == 64);
@@ -12,7 +12,7 @@ TEST_CASE("smoke: fixtures have the lengths their names say") {
 }
 
 TEST_CASE("smoke: the Sysmon field list matches memory-cliff") {
-    const auto& f = iocgw::sysmon_fields();
+    const auto& f = socgw::sysmon_fields();
     CHECK(f.size() == 80);
     CHECK(f.front() == "SystemTime");
     CHECK(f.back() == "QueryResults");

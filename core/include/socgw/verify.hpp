@@ -6,11 +6,11 @@
 #include <string_view>
 #include <vector>
 
-#include "iocgw/event.hpp"
-#include "iocgw/index.hpp"
-#include "iocgw/ioc.hpp"
+#include "socgw/event.hpp"
+#include "socgw/index.hpp"
+#include "socgw/ioc.hpp"
 
-namespace iocgw {
+namespace socgw {
 
 // What the question asks about: the event whose fields equal every `where` pair (ECS
 // names, exact values), and the field whose value is the answer.
@@ -62,4 +62,4 @@ Result verify(const Index& idx, const Target& target, std::string_view answer);
 std::string_view to_string(ItemVerdict v);
 std::string_view to_string(AnswerVerdict v);
 
-}  // namespace iocgw
+}  // namespace socgw

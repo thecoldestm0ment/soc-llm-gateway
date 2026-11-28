@@ -1,10 +1,10 @@
 #include <doctest/doctest.h>
 
 #include "fixtures.hpp"
-#include "iocgw/sysmon_line.hpp"
-#include "iocgw/verify.hpp"
+#include "socgw/sysmon_line.hpp"
+#include "socgw/verify.hpp"
 
-using namespace iocgw;
+using namespace socgw;
 
 namespace {
 Index index_of(const std::vector<std::string>& lines) {
