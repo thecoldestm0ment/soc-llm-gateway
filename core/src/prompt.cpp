@@ -1,5 +1,7 @@
 #include "socgw/prompt.hpp"
 
+#include <cstdint>
+
 #include "socgw/query.hpp"
 
 namespace socgw {
@@ -124,9 +126,18 @@ Answer parse_answer(std::string_view content) {
         const auto j = nlohmann::json::parse(content);
         a.text = j.at("answer").get<std::string>();
         for (const auto& id : j.at("evidence")) {
-            const auto v = id.get<long long>();
-            if (v < 0) throw std::invalid_argument("negative evidence id");
-            a.evidence.push_back(static_cast<uint32_t>(v));
+            // ids are event numbers: integers in 0..UINT32_MAX; anything else makes the reply
+            // malformed (no silent wrap-around, e.g. 4294967296 -> 0)
+            if (!id.is_number_integer()) throw std::invalid_argument("evidence id is not an integer");
+            if (id.is_number_unsigned()) {
+                const auto u = id.get<uint64_t>();
+                if (u > UINT32_MAX) throw std::out_of_range("evidence id out of range");
+                a.evidence.push_back(static_cast<uint32_t>(u));
+            } else {
+                const auto v = id.get<int64_t>();
+                if (v < 0 || v > static_cast<int64_t>(UINT32_MAX)) throw std::out_of_range("evidence id out of range");
+                a.evidence.push_back(static_cast<uint32_t>(v));
+            }
         }
         a.not_found = j.at("not_found").get<bool>();
     } catch (const std::exception&) {

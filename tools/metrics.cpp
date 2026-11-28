@@ -7,7 +7,8 @@ namespace socgw {
 namespace {
 constexpr std::array<const char*, 5> kStages{"plan", "query", "reason", "verify", "total"};
 constexpr std::array<const char*, 2> kModes{"retrieve", "stuff"};
-constexpr std::array<const char*, 5> kVerdicts{"verified", "rejected", "no_ioc", "no_target", "ambiguous_target"};
+constexpr std::array<const char*, 6> kVerdicts{"verified", "rejected", "no_ioc", "no_target", "ambiguous_target",
+                                               "malformed"};
 constexpr std::array<const char*, 4> kKinds{"connect", "timeout", "http_status", "bad_response"};
 
 std::string num(double v) {

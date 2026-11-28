@@ -1,6 +1,7 @@
 #include "socgw/ssh_line.hpp"
 
 #include <cctype>
+#include <cstdio>
 #include <string>
 #include <vector>
 
@@ -56,11 +57,30 @@ bool program_at(std::string_view s, std::string_view& prog, std::string_view& pi
     return true;
 }
 
+int month_of(std::string_view m) {
+    static constexpr std::string_view names[] = {"Jan", "Feb", "Mar", "Apr", "May", "Jun",
+                                                 "Jul", "Aug", "Sep", "Oct", "Nov", "Dec"};
+    for (int i = 0; i < 12; ++i)
+        if (m == names[i]) return i + 1;
+    return 0;
+}
+
+// "Dec  1 06:55:46" -> "0000-12-01 06:55:46": sortable across months; syslog has no year, and
+// "0000" says so instead of guessing one.
+std::string sortable_time(std::string_view ts) {
+    const int month = month_of(ts.substr(0, 3));
+    size_t i = 4;
+    if (ts[i] == ' ') ++i;
+    int day = 0;
+    while (i < ts.size() && is_digit(ts[i])) day = day * 10 + (ts[i++] - '0');
+    char buf[32];
+    std::snprintf(buf, sizeof buf, "0000-%02d-%02d %.*s", month, day, 8, ts.data() + ts.size() - 8);
+    return buf;
+}
+
 // "Mon DD HH:MM:SS host " at the start: sets the timestamp and host, returns the offset after it.
 std::optional<size_t> syslog_head(std::string_view s, std::string_view& ts, std::string_view& host) {
-    if (s.size() < 16 || !std::isupper(static_cast<unsigned char>(s[0])) ||
-        !std::islower(static_cast<unsigned char>(s[1])) || !std::islower(static_cast<unsigned char>(s[2])) || s[3] != ' ')
-        return std::nullopt;
+    if (s.size() < 16 || month_of(s.substr(0, 3)) == 0 || s[3] != ' ') return std::nullopt;
     size_t i = 4;
     if (s[i] == ' ') ++i;  // "Dec  1"
     const size_t day = i;
@@ -185,7 +205,8 @@ std::optional<Fields> parse_ssh_line(std::string_view line) {
 
     Fields f;
     if (!ts.empty()) {
-        add(f, "@timestamp", ts);
+        add(f, "@timestamp", sortable_time(ts));
+        add(f, "syslog.timestamp", ts);
         add(f, "host.name", host);
     }
     add(f, "process.name", prog);

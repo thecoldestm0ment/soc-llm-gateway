@@ -42,6 +42,8 @@ enum class AnswerVerdict {
     no_ioc,            // the answer has no IOC (a refusal)
     no_target,         // no event matches Target::where
     ambiguous_target,  // two or more events match Target::where
+    malformed,         // the model's reply was not the expected JSON, or was cut at max_tokens:
+                       // nothing is verified (set by the gateway, not by verify())
 };
 
 struct Result {

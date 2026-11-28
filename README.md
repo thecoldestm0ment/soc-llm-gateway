@@ -18,10 +18,41 @@ Why this design:
 - Most of their wrong answers are hashes copied from a different event.
 - Commercial SOC assistants also query first, then let the model read the results.
 
+## What "verified" means
+
+Every hash and IP in the answer is bound to an event the answer may rely on:
+- in target mode, the single event the query found;
+- in cited mode, the events the answer cites, which must be among those the model was shown.
+
+It checks where the values came from. It does not check whether the answer's prose is true, or
+whether the query picked the event the analyst meant. A reply that is not the expected JSON, or
+that hit the token limit, is `malformed`: nothing in it is verified.
+
 ## Status
 
 **M2 (evaluation tooling, metrics, UI) is built; the GPU runs are next.** All tests pass:
-103 C++ test cases under ASan+UBSan and 8 Python tests.
+115 C++ test cases under ASan+UBSan and 10 Python tests.
+
+Fixes after an external review (M2.1):
+- **Field boundaries.** Sysmon events are indexed from their fields with explicit boundaries
+  (CSV → JSONL) instead of being inferred from the rendered text. Before, a value containing
+  `Hashes=...` could plant a fake hash field. On the real S8 lines, 47 of 75,374 lines had
+  values containing field names.
+- **Citations.** They are checked in every mode, so an answer citing an event it was not shown
+  is rejected. Evidence ids out of range make the reply malformed instead of wrapping to 0.
+- **Malformed replies.** A reply that is truncated or not JSON is `malformed`, never `verified`.
+- **LLM failures.** These no longer throw. The finished stages (query, retrieved events,
+  timings) are kept, and the report counts such runs as system errors, not as verifier blocks
+  or planner misses.
+- **Bench conditions.** Each run records its conditions: task-file, model and llama-server
+  sha256, gateway commit, ctx, and the KV type read back from the server log. A resume under
+  different conditions is refused. A failed result write stops the run.
+- **Report.** It shows done/expected for every condition and flags unfinished ones. It also
+  adds a `lookup` method that answers with the found field directly, which measures the
+  planner on its own.
+- **SSH timestamps.** They are sortable (`0000-MM-DD HH:MM:SS`; syslog has no year), so time
+  ranges work across months.
+- **`socgw-reverify`.** It re-checks recorded answers with the current code, without an LLM.
 - `ssh_line.cpp`: OpenSSH (sshd) lines → ECS (`event.action`, `user.name`, `source.ip`, ...).
   Each line's format is detected, so one index can hold Sysmon and SSH lines.
   - On the 800 real benchmark documents, the parsers read all but 478 of 436,455 lines (0.11%).

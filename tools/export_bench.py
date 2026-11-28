@@ -23,6 +23,9 @@ from pathlib import Path
 from memcliff.config import Scenario
 from memcliff.scoring import score
 
+sys.path.insert(0, str(Path(__file__).resolve().parent))
+from sysmon_fields import default_csv, sysmon_rows  # noqa: E402
+
 MODELS = ("llama31-8b-q4km", "gemma3-12b-q4km")
 SCENARIOS = ("S8", "S6")
 KVS = ("f16-f16", "q4_0-q4_0")
@@ -92,9 +95,14 @@ def main() -> int:
     ap = argparse.ArgumentParser(description=__doc__.split("\n\n")[0])
     ap.add_argument("--work", type=Path, required=True)
     ap.add_argument("--out", type=Path, required=True)
+    ap.add_argument("--sysmon-csv", type=Path, default=None,
+                    help="the pinned evtx_data.csv (default: <work>/data/sysmon/, else memory-cliff's copy)")
     args = ap.parse_args()
     check_private(args.out)
     args.out.mkdir(parents=True, exist_ok=True)
+    # S8 lines get their CSV fields (field boundaries) attached; cut edge lines match no row
+    line_fields = {line: fields for line, fields in sysmon_rows(args.sysmon_csv or default_csv(args.work))}
+    matched = total_s8 = 0
 
     n_tasks = 0
     accuracy: dict[tuple, Counter] = {}
@@ -105,11 +113,16 @@ def main() -> int:
                 tasks = read_tasks(args.work / "tasks" / model / f"{sc}.jsonl")
                 for t in tasks:
                     lines, question, q = split_prompt(t["prompt"], sc)
-                    tout.write(json.dumps({
-                        "key": t["key"], "model_id": model, "scenario": sc, "length": t["length"],
-                        "depth_idx": t["depth_idx"], "rep": t["rep"], "lines": lines, "question": question,
-                        "gold": t["answer"], "gold_line": gold_line(lines, sc, q, t["answer"])},
-                        ensure_ascii=False) + "\n")
+                    rec = {"key": t["key"], "model_id": model, "scenario": sc, "length": t["length"],
+                           "depth_idx": t["depth_idx"], "rep": t["rep"], "lines": lines, "question": question,
+                           "gold": t["answer"], "gold_line": gold_line(lines, sc, q, t["answer"])}
+                    if sc == "S8":
+                        rec["fields"] = [line_fields.get(l) for l in lines]
+                        matched += sum(f is not None for f in rec["fields"])
+                        total_s8 += len(lines)
+                        if rec["fields"][rec["gold_line"]] is None:
+                            raise SystemExit(f"{t['key']}: the answer line matches no CSV row")
+                    tout.write(json.dumps(rec, ensure_ascii=False) + "\n")
                     n_tasks += 1
                 run, phase, combo = BASELINE[(model, sc)]
                 by_key = {t["key"]: t for t in tasks}
@@ -126,6 +139,7 @@ def main() -> int:
                         c["n"] += 1
                         c["correct"] += ok
     print(f"wrote {n_tasks} tasks and the memory-cliff baseline to {args.out}")
+    print(f"  S8 lines with CSV fields attached: {matched} of {total_s8} (the rest are edge lines cut to fit)")
     for (model, sc, kv), c in sorted(accuracy.items()):
         print(f"  baseline {model} {sc} {kv}: {c['correct']}/{c['n']} = {100 * c['correct'] / c['n']:.1f}%")
     return 0

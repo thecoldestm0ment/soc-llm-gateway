@@ -1,0 +1,85 @@
+// socgw-reverify --tasks <tasks.jsonl> --in <results.jsonl> --out <results.reverified.jsonl>
+// Re-checks recorded bench answers with the current verification code, without any LLM call:
+// the recorded query runs again on the task's index (built from exported Sysmon fields when the
+// task file has them) and the recorded answer is verified again. Records that cannot be
+// re-checked (old-format errors of retrieve runs) are copied with "needs_rerun": true.
+
+#include <fstream>
+#include <iostream>
+#include <map>
+#include <unordered_map>
+
+#include "bench.hpp"
+
+int main(int argc, char** argv) {
+    std::string tasks, in_path, out_path;
+    for (int i = 1; i + 1 < argc; i += 2) {
+        const std::string f = argv[i], v = argv[i + 1];
+        if (f == "--tasks") tasks = v;
+        else if (f == "--in") in_path = v;
+        else if (f == "--out") out_path = v;
+        else { std::cerr << "socgw-reverify: unknown option " << f << "\n"; return 2; }
+    }
+    if (tasks.empty() || in_path.empty() || out_path.empty() || in_path == out_path) {
+        std::cerr << "usage: socgw-reverify --tasks <tasks.jsonl> --in <results.jsonl> --out <other.jsonl>\n";
+        return 2;
+    }
+
+    // the tasks the records refer to
+    std::unordered_map<std::string, nlohmann::json> needed;
+    {
+        std::ifstream in(in_path);
+        std::string line;
+        while (std::getline(in, line)) {
+            try {
+                needed[nlohmann::json::parse(line).at("key").get<std::string>()] = nullptr;
+            } catch (const std::exception&) {
+            }
+        }
+    }
+    std::unordered_map<std::string, socgw::BenchTask> by_key;
+    {
+        std::ifstream in(tasks);
+        std::string line;
+        while (std::getline(in, line)) {
+            auto j = nlohmann::json::parse(line);
+            const auto key = j.at("key").get<std::string>();
+            if (needed.count(key)) by_key.emplace(key, socgw::parse_bench_task(j));
+        }
+    }
+
+    std::ifstream in(in_path);
+    std::ofstream out(out_path);
+    std::map<std::string, long> changes;
+    long n = 0, rerun = 0, cut = 0;
+    std::string line;
+    while (std::getline(in, line)) {
+        nlohmann::json old;
+        try {
+            old = nlohmann::json::parse(line);
+        } catch (const std::exception&) {
+            ++cut;  // a line cut by a crash
+            continue;
+        }
+        const auto it = by_key.find(old.at("key").get<std::string>());
+        if (it == by_key.end()) {
+            std::cerr << "socgw-reverify: no task " << old["key"] << " in " << tasks << "\n";
+            return 1;
+        }
+        const auto rec = socgw::reverify_record(it->second, old);
+        out << rec.dump() << "\n";
+        if (!out) {
+            std::cerr << "socgw-reverify: writing " << out_path << " failed\n";
+            return 1;
+        }
+        ++n;
+        if (rec.value("needs_rerun", false)) ++rerun;
+        const auto before = old.value("verdict", nlohmann::json(nullptr));
+        const auto after = rec.value("verdict", nlohmann::json(nullptr));
+        ++changes[(before.is_null() ? std::string("-") : before.get<std::string>()) + " -> " +
+                  (after.is_null() ? std::string("-") : after.get<std::string>())];
+    }
+    std::cout << "re-verified " << n << " records (" << rerun << " need a rerun, " << cut << " cut lines skipped)\n";
+    for (const auto& [k, v] : changes) std::cout << "  " << k << ": " << v << "\n";
+    return 0;
+}

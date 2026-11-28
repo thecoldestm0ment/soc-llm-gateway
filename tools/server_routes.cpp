@@ -85,11 +85,18 @@ void add_routes(httplib::Server& server, Llm& llm, const Index& idx, const AskOp
         if (!mode) return error(res, 400, "\"mode\" must be retrieve or stuff");
         try {
             const auto result = ask(llm, idx, body["question"].get<std::string>(), *mode, opt);
+            if (result.error) {
+                // llama-server failed: 504 on a timeout, else 502, with the stages that did finish
+                metrics->record_error(result.error->kind);
+                res.status = result.error->kind == LlmError::Kind::timeout ? 504 : 502;
+                res.set_content(nlohmann::json{{"error", result.error->message},
+                                               {"stage", result.error->stage},
+                                               {"partial", to_json(result, idx)}}.dump(),
+                                "application/json");
+                return;
+            }
             metrics->record(result);
             res.set_content(to_json(result, idx).dump(), "application/json");
-        } catch (const LlmError& e) {
-            metrics->record_error(e.kind);
-            error(res, e.kind == LlmError::Kind::timeout ? 504 : 502, e.what());
         } catch (const std::exception& e) {
             error(res, 500, e.what());
         }

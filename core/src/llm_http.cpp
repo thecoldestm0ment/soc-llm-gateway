@@ -28,6 +28,16 @@ LlmError::Kind kind_of(httplib::Error e) {
 
 }  // namespace
 
+std::string_view to_string(LlmError::Kind kind) {
+    switch (kind) {
+        case LlmError::Kind::connect: return "connect";
+        case LlmError::Kind::timeout: return "timeout";
+        case LlmError::Kind::http_status: return "http_status";
+        case LlmError::Kind::bad_response: return "bad_response";
+    }
+    return "?";
+}
+
 HttpLlm::HttpLlm(std::string base_url) : base_url_(std::move(base_url)) {}
 
 ChatResult HttpLlm::chat(const ChatRequest& request) {

@@ -27,7 +27,7 @@ public:
 private:
     void observe(size_t stage, double ms);
 
-    std::array<std::array<std::atomic<uint64_t>, 5>, 2> asks_{};    // mode x verdict
+    std::array<std::array<std::atomic<uint64_t>, 6>, 2> asks_{};    // mode x verdict (AnswerVerdict order)
     std::array<std::atomic<uint64_t>, 4> errors_{};                 // LlmError::Kind
     std::array<std::array<std::atomic<uint64_t>, 12>, 5> buckets_{};  // stage x (kBuckets, +Inf), not cumulative
     std::array<std::atomic<uint64_t>, 5> count_{}, sum_us_{};

@@ -36,7 +36,7 @@
   .badge { display: inline-block; font-weight: 600; font-size: 13px; padding: 3px 12px; border-radius: 999px; }
   .verified { background: var(--ok-bg); color: var(--ok); }
   .rejected, .fabricated, .swapped, .wrong_algorithm { background: var(--bad-bg); color: var(--bad); }
-  .unbound, .no_target, .ambiguous_target { background: var(--warn-bg); color: var(--warn); }
+  .unbound, .no_target, .ambiguous_target, .malformed { background: var(--warn-bg); color: var(--warn); }
   .no_ioc, .none { background: var(--neutral-bg); color: var(--neutral); }
   .answer { font-size: 17px; margin: 10px 0 4px; word-break: break-word; }
   .meta { color: var(--muted); font-size: 13px; }
@@ -83,6 +83,13 @@
 "use strict";
 const esc = s => String(s ?? "").replace(/[&<>"']/g, c => ({"&":"&amp;","<":"&lt;",">":"&gt;","\"":"&quot;","'":"&#39;"}[c]));
 const $ = id => document.getElementById(id);
+// What a verdict claims, and what it does not
+const MEANING = {
+  verified: "Every hash and IP in the answer belongs to an event the answer may rely on: the one event the query found, or cited events the model was shown. This checks where the values came from, not whether the sentence is true or the query picked the right event.",
+  rejected: "At least one value in the answer does not belong to an event the answer may rely on (another event, only in free text, nowhere), or the answer cited an event it was not shown.",
+  no_ioc: "The answer has no hash or IP to check.",
+  malformed: "The model's reply was not the expected JSON or was cut off, so nothing in it is verified.",
+};
 
 async function health() {
   try {
@@ -122,7 +129,8 @@ function render(j) {
   const items = v.items || [];
   let h = `<div><span class="badge ${esc(j.verdict)}">${esc(j.verdict)}</span>
            <span class="meta"> · ${esc(j.mode)} · checked by ${esc(v.mode)} · ${j.retrieved.total} events found, ${j.context_included} shown to the model</span></div>
-           <div class="answer">${esc(j.answer.text)}</div>`;
+           <div class="answer">${esc(j.answer.text)}</div>
+           <div class="meta">${MEANING[j.verdict] || ""}</div>`;
   if (j.answer.truncated) h += `<div class="err">The answer was cut at the token limit.</div>`;
   if (j.query_error) h += `<div class="err">Query rejected: ${esc(j.query_error)}</div>`;
   if (v.bad_citations && v.bad_citations.length) h += `<div class="err">Cited events the model was not shown: ${esc(v.bad_citations.join(", "))}</div>`;
@@ -151,7 +159,7 @@ $("ask").addEventListener("submit", async e => {
     const res = await fetch("/ask", {method: "POST", headers: {"Content-Type": "application/json"},
       body: JSON.stringify({question: $("question").value, mode: $("mode").value})});
     const j = await res.json();
-    if (!res.ok) $("result").innerHTML = `<div class="err">HTTP ${res.status}: ${esc(j.error)}</div>`;
+    if (!res.ok) $("result").innerHTML = `<div class="err">HTTP ${res.status}${j.stage ? " in the " + esc(j.stage) + " stage" : ""}: ${esc(j.error)}</div>`;
     else render(j);
   } catch (err) {
     $("result").innerHTML = `<div class="err">${esc(err)}</div>`;

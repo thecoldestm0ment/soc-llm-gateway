@@ -148,21 +148,69 @@ TEST_CASE("planner_gets_the_log_timestamp_format") {
     CHECK(llm.requests[0].messages[0].content.find("for example 2019-03-12T11:00:00.200Z") != std::string::npos);
 }
 
-TEST_CASE("truncated_answer_is_flagged") {
+TEST_CASE("truncated_answer_is_malformed_not_verified") {
     auto idx = index_of(fx::doc_lines());
-    fx::FakeLlm llm({R"({"answer":"cut")"});
+    // the cut reply still holds the right hash: it must not be verified
+    fx::FakeLlm llm({R"({"answer":")" + fx::SHA256_A});
     llm.finish_reason = "length";
     auto r = ask(llm, idx, kQuestion, Mode::stuff);
     CHECK(r.answer_truncated);
     CHECK_FALSE(r.answer.parsed);
+    CHECK(r.verification.verdict == AnswerVerdict::malformed);
+    CHECK(r.verification_mode == "malformed");
     CHECK(to_json(r, idx)["answer"]["truncated"] == true);
 }
 
-TEST_CASE("llm_errors_propagate") {
+TEST_CASE("unparsed_answer_is_malformed_even_if_complete") {
+    auto idx = index_of(fx::doc_lines());
+    fx::FakeLlm llm({query_a(), "The hash is " + fx::SHA256_A});  // finished, but not the JSON asked for
+    auto r = ask(llm, idx, kQuestion, Mode::retrieve);
+    CHECK_FALSE(r.answer_truncated);
+    CHECK(r.verification.verdict == AnswerVerdict::malformed);
+}
+
+TEST_CASE("out_of_range_evidence_is_malformed") {
+    auto idx = index_of(fx::doc_lines());
+    fx::FakeLlm llm({query_a(), R"({"answer":")" + fx::SHA256_A + R"(","evidence":[4294967296],"not_found":false})"});
+    auto r = ask(llm, idx, kQuestion, Mode::retrieve);
+    CHECK_FALSE(r.answer.parsed);
+    CHECK(r.verification.verdict == AnswerVerdict::malformed);
+}
+
+TEST_CASE("target_mode_checks_citations") {
+    auto idx = index_of(fx::doc_lines());
+    fx::FakeLlm llm({query_a(), answer(fx::SHA256_A, {3})});  // right value, but cites an event not shown
+    auto r = ask(llm, idx, kQuestion, Mode::retrieve);
+    CHECK(r.verification_mode == "target");
+    CHECK(r.verification.verdict == AnswerVerdict::rejected);
+    CHECK(r.verification.bad_citations == Ids{3});
+    auto j = to_json(r, idx);
+    CHECK(j["citations"].empty());  // event 3 was not shown, so it is not offered as evidence
+}
+
+TEST_CASE("plan_failure_is_reported") {
     auto idx = index_of(fx::doc_lines());
     fx::FakeLlm llm;
     llm.fail = LlmError::Kind::timeout;
-    CHECK_THROWS_AS(ask(llm, idx, kQuestion, Mode::retrieve), LlmError);
+    auto r = ask(llm, idx, kQuestion, Mode::retrieve);
+    REQUIRE(r.error);
+    CHECK(r.error->stage == "plan");
+    CHECK(r.error->kind == LlmError::Kind::timeout);
+    CHECK_FALSE(r.query);
+}
+
+TEST_CASE("reason_failure_keeps_the_finished_stages") {
+    auto idx = index_of(fx::doc_lines());
+    fx::FakeLlm llm({query_a()});  // the reasoner call finds no reply queued and fails
+    auto r = ask(llm, idx, kQuestion, Mode::retrieve);
+    REQUIRE(r.error);
+    CHECK(r.error->stage == "reason");
+    REQUIRE(r.query);
+    CHECK(r.retrieved.ids == Ids{0});
+    CHECK(r.shown == Ids{0});
+    CHECK(r.timings.plan_ms > 0);
+    CHECK(r.timings.total_ms > 0);
+    CHECK(to_json(r, idx)["error"]["stage"] == "reason");
 }
 
 TEST_CASE("to_json_has_verdicts_and_timings") {

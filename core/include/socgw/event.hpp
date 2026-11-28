@@ -18,6 +18,10 @@ struct Event {
     uint32_t line_no = 0;  // line number in the source document (0-based)
     std::string raw;       // the original line, unchanged
     Fields fields;         // ECS names; a name may repeat; empty if the line did not parse
+    // true when `fields` were inferred from the raw text (Sysmon "Name=value" lines, sshd syslog
+    // lines); false when they came with explicit boundaries (make_event_from_sysmon). Text
+    // inference cannot tell a real field from "Name=" inside another value.
+    bool fields_from_text = false;
 };
 
 }  // namespace socgw

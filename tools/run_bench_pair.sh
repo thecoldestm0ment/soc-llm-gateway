@@ -9,11 +9,15 @@
 # Run from the repository root after tools/export_bench.py wrote data/private/bench/tasks.jsonl.
 # Safe to run again after a stop: socgw-bench skips the tasks already in its results file.
 # Env: LLAMA_SERVER (default ~/llama.cpp/build/bin/llama-server), CTX (default 131072),
+#      OUT (default data/private/bench: tasks.jsonl in, results_*.jsonl and logs out),
 #      MAX (optional: at most this many new tasks per bench call, for a dry run).
+# The task file, llama-server and model sha256, the gateway commit, ctx, the KV line of the server
+# log and the GPU names are passed to socgw-bench as the run's conditions (--meta): a results
+# file is never resumed under different ones.
 set -uo pipefail
 
 if [ $# -lt 4 ]; then
-  sed -n '2,13p' "$0"
+  sed -n '2,19p' "$0"
   exit 2
 fi
 model=$1 id=$2 gpus=$3 port=$4
@@ -24,7 +28,7 @@ kvs=("$@")
 llama=${LLAMA_SERVER:-$HOME/llama.cpp/build/bin/llama-server}
 ctx=${CTX:-131072}
 bench=./build/release/tools/socgw-bench
-out=data/private/bench
+out=${OUT:-data/private/bench}
 mkdir -p "$out/logs"
 [ -x "$bench" ] || { echo "error: $bench not built (cmake --build --preset release)"; exit 1; }
 [ -f "$out/tasks.jsonl" ] || { echo "error: $out/tasks.jsonl missing (run tools/export_bench.py)"; exit 1; }
@@ -33,6 +37,17 @@ for v in $(env | grep -o '^LLAMA_ARG_[A-Z_]*'); do unset "$v"; done
 
 split=()
 case "$gpus" in *,*) split=(-sm layer -ts "$(echo "$gpus" | sed 's/[0-9]\+/1/g')" --main-gpu 0) ;; esac
+
+# the run's conditions, compared by socgw-bench on every (re)start of a results file
+echo "[$(date '+%F %T')] hashing the task file, llama-server and the model (once)..."
+tasks_sha=$(sha256sum "$out/tasks.jsonl" | cut -d' ' -f1)
+llama_sha=$(sha256sum "$llama" | cut -d' ' -f1)
+model_sha=$(sha256sum "$model" | cut -d' ' -f1)
+commit=$(git rev-parse --verify -q HEAD 2>/dev/null) || commit=unknown
+dirty=$(git status --porcelain --untracked-files=no 2>/dev/null | wc -l | tr -d ' ')
+gpu_names=$(nvidia-smi --query-gpu=name --format=csv,noheader -i "$gpus" 2>/dev/null | paste -sd'|' - || true)
+[ -n "$gpu_names" ] || gpu_names=unknown
+if [ "$dirty" -ne 0 ]; then echo "warning: $dirty tracked files differ from commit $commit (recorded in the meta)"; fi
 
 pid=""
 stop_server() { if [ -n "$pid" ] && kill -0 "$pid" 2>/dev/null; then kill "$pid"; wait "$pid" 2>/dev/null; fi; pid=""; }
@@ -57,10 +72,13 @@ for kv in "${kvs[@]}"; do
     echo "error: the server log does not show K ($kv) / V ($kv); not running this condition"; grep -m2 "llama_kv_cache: size" "$log"
     stop_server; exit 1
   fi
-  echo "[$(date '+%F %T')] $id kv=$kv: $(grep -m1 'llama_kv_cache: size' "$log" | sed 's/.*llama_kv_cache: //')"
+  kv_log=$(grep -m1 'llama_kv_cache: size' "$log" | sed 's/.*llama_kv_cache: //; s/  */ /g')
+  echo "[$(date '+%F %T')] $id kv=$kv: $kv_log"
+  meta=$(printf '{"tasks_sha256":"%s","gateway_commit":"%s","gateway_dirty_files":%d,"llama_server":"%s","llama_server_sha256":"%s","model":"%s","model_sha256":"%s","ctx":%d,"kv":"%s","kv_cache_log":"%s","gpus":"%s","gpu_names":"%s"}' \
+    "$tasks_sha" "$commit" "$dirty" "$llama" "$llama_sha" "$model" "$model_sha" "$ctx" "$kv" "$kv_log" "$gpus" "$gpu_names")
   for mode in retrieve stuff; do
     echo "[$(date '+%F %T')] $id kv=$kv mode=$mode"
-    "$bench" --tasks "$out/tasks.jsonl" --model-id "$id" --mode "$mode" --kv "$kv" \
+    "$bench" --tasks "$out/tasks.jsonl" --model-id "$id" --mode "$mode" --kv "$kv" --meta "$meta" \
       --llm "http://127.0.0.1:$port" --out "$out/results_${id}_${mode}_${kv}.jsonl" ${MAX:+--max "$MAX"} || exit 1
   done
   stop_server

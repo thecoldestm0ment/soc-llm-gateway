@@ -5,3 +5,6 @@ compile_commands.json
 # GPL-3.0 data (EVTX-ATTACK-SAMPLES) and everything derived from it: tasks, answers,
 # exported eval records, reports. Never commit or publish.
 data/private/
+
+# Python bytecode
+__pycache__/

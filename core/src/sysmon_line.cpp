@@ -146,7 +146,12 @@ Event make_event(uint32_t id, uint32_t line_no, std::string raw) {
     Fields fields;
     if (auto sysmon = parse_sysmon_line(raw)) fields = to_ecs(*sysmon);
     else if (auto ssh = parse_ssh_line(raw)) fields = std::move(*ssh);
-    return Event{id, line_no, std::move(raw), std::move(fields)};
+    const bool from_text = !fields.empty();
+    return Event{id, line_no, std::move(raw), std::move(fields), from_text};
+}
+
+Event make_event_from_sysmon(uint32_t id, uint32_t line_no, std::string raw, const Fields& sysmon) {
+    return Event{id, line_no, std::move(raw), to_ecs(sysmon), false};
 }
 
 }  // namespace socgw

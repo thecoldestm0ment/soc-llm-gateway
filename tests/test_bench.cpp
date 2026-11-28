@@ -6,6 +6,7 @@
 #include "bench.hpp"
 #include "fake_llm.hpp"
 #include "fixtures.hpp"
+#include "socgw/sysmon_line.hpp"
 
 using namespace socgw;
 using nlohmann::json;
@@ -24,8 +25,19 @@ BenchTask task_a() {
     return t;
 }
 
-std::string query_pid(const std::string& pid) {
-    return json{{"filters", {{{"field", "process.pid"}, {"op", "eq"}, {"values", {pid}}}}}, {"limit", 5}}.dump();
+std::string query_pid(const std::string& pid, const std::string& answer_field = "") {
+    json q = {{"filters", {{{"field", "process.pid"}, {"op", "eq"}, {"values", {pid}}}}}, {"limit", 5}};
+    if (!answer_field.empty()) q["answer_field"] = answer_field;
+    return q.dump();
+}
+
+std::string query_target_a() {
+    return json{{"filters",
+                 {{{"field", "process.pid"}, {"op", "eq"}, {"values", {"4242"}}},
+                  {{"field", "event.code"}, {"op", "eq"}, {"values", {"1"}}}}},
+                {"answer_field", "process.hash.sha256"},
+                {"limit", 5}}
+        .dump();
 }
 
 std::string answer(const std::string& text, std::vector<uint32_t> ev) {
@@ -45,11 +57,20 @@ TEST_CASE("bench_task_records_gold_recall") {
     CHECK(r["verdict"] == "verified");
     CHECK(r["answer"] == fx::SHA256_A);
     CHECK(r["unparsed_lines"] == 0);
+    CHECK(r["lookup_answer"].is_null());  // two events matched: no single-event lookup
 
     fx::FakeLlm miss({query_pid("5000"), answer(fx::SHA256_B, {2})});
     auto m = run_bench_task(miss, task_a(), Mode::retrieve, "f16", AskOptions{});
     CHECK(m["gold_retrieved"] == false);
     CHECK(m["gold_shown"] == false);
+}
+
+TEST_CASE("lookup_answer_without_the_second_call") {
+    fx::FakeLlm llm({query_target_a(), answer(fx::SHA256_B, {0})});  // the reasoner gets it wrong
+    auto r = run_bench_task(llm, task_a(), Mode::retrieve, "f16", AskOptions{});
+    CHECK(r["retrieved_total"] == 1);
+    CHECK(r["lookup_answer"] == fx::lower(fx::SHA256_A));  // the field itself is right
+    CHECK(r["verdict"] == "rejected");
 }
 
 TEST_CASE("bench_records_llm_errors_and_continues") {
@@ -58,7 +79,24 @@ TEST_CASE("bench_records_llm_errors_and_continues") {
     auto r = run_bench_task(llm, task_a(), Mode::stuff, "q4_0", AskOptions{});
     REQUIRE(r["error"].is_object());
     CHECK(r["error"]["kind"] == "http_status");
+    CHECK(r["error"]["stage"] == "reason");
     CHECK(r["verdict"].is_null());
+}
+
+TEST_CASE("reason_error_keeps_planner_results") {
+    fx::FakeLlm llm({query_pid("4242")});  // no reply queued for the reasoner
+    auto r = run_bench_task(llm, task_a(), Mode::retrieve, "f16", AskOptions{});
+    CHECK(r["error"]["stage"] == "reason");
+    CHECK(r["verdict"].is_null());
+    CHECK(r["gold_retrieved"] == true);   // the search did find it
+    CHECK(r["gold_shown"] == true);
+    CHECK(r["timings"]["plan_ms"].get<double>() > 0);
+
+    fx::FakeLlm plan_down;
+    plan_down.fail = LlmError::Kind::timeout;
+    auto p = run_bench_task(plan_down, task_a(), Mode::retrieve, "f16", AskOptions{});
+    CHECK(p["error"]["stage"] == "plan");
+    CHECK(p["gold_retrieved"].is_null());  // unknown, not "missed"
 }
 
 TEST_CASE("bench_stuff_uses_all_lines") {
@@ -66,6 +104,45 @@ TEST_CASE("bench_stuff_uses_all_lines") {
     auto r = run_bench_task(llm, task_a(), Mode::stuff, "f16", AskOptions{});
     CHECK(r["context_included"] == 4);
     CHECK(r["gold_shown"] == true);
+}
+
+TEST_CASE("exported_fields_are_used") {
+    const std::string fake = std::string(64, 'c');
+    BenchTask t = task_a();
+    t.lines = {"EventID=1 ProcessId=4242 Image=" + fx::CMD + " CommandLine=cmd /c echo Hashes=SHA256=" + fake};
+    t.fields = {Fields{{"EventID", "1"}, {"ProcessId", "4242"}, {"Image", fx::CMD},
+                       {"CommandLine", "cmd /c echo Hashes=SHA256=" + fake}}};
+    t.gold_line = 0;
+    fx::FakeLlm llm({query_pid("4242", "process.hash.sha256"), answer(fake, {0})});
+    auto r = run_bench_task(llm, t, Mode::retrieve, "f16", AskOptions{});
+    CHECK(r["structured_lines"] == 1);
+    CHECK(r["verdict"] == "rejected");  // the fake hash is not a field of the event
+    CHECK(r["lookup_answer"].is_null());
+}
+
+TEST_CASE("reverify_rechecks_recorded_answers") {
+    BenchTask t = task_a();
+    // an old record: right search, swapped answer, but marked verified
+    json old = {{"key", t.key}, {"mode", "retrieve"}, {"kv", "f16"}, {"error", nullptr}, {"verdict", "verified"},
+                {"answer", fx::SHA256_B}, {"evidence", {0}}, {"parsed", true}, {"truncated", false},
+                {"query", json::parse(query_pid("4242"))}, {"query_error", ""}, {"retrieved_total", 2},
+                {"context_included", 2}, {"timings", {{"total_ms", 5.0}}}};
+    auto r = reverify_record(t, old);
+    CHECK(r["reverified"] == true);
+    CHECK(r["verdict"] == "rejected");
+    CHECK(r["verdict_before"] == "verified");
+    CHECK(r["timings"]["total_ms"] == 5.0);
+    CHECK(r["gold_retrieved"] == true);
+
+    // a reply that did not parse, once verified from its raw text, is now malformed
+    old["answer"] = "The SHA256 is " + fx::SHA256_A;
+    old["parsed"] = false;
+    CHECK(reverify_record(t, old)["verdict"] == "malformed");
+
+    // an old-format error record of a retrieve run cannot be re-checked
+    json err = {{"key", t.key}, {"mode", "retrieve"}, {"kv", "f16"},
+                {"error", {{"kind", "timeout"}, {"status", 0}, {"message", "x"}}}};
+    CHECK(reverify_record(t, err)["needs_rerun"] == true);
 }
 
 TEST_CASE("bench_resumes") {
@@ -86,9 +163,15 @@ TEST_CASE("bench_resumes") {
 
 TEST_CASE("parse_bench_task_reads_export") {
     auto j = json{{"key", "k"}, {"model_id", "m"}, {"scenario", "S6"}, {"length", 4096}, {"depth_idx", 1}, {"rep", 2},
-                  {"lines", {"a", "b"}}, {"question", "q?"}, {"gold", "1.2.3.4"}, {"gold_line", 1}};
+                  {"lines", {"a", "b"}}, {"question", "q?"}, {"gold", "1.2.3.4"}, {"gold_line", 1},
+                  {"fields", json::parse(R"([null, [["EventID", "1"]]])")}};
     auto t = parse_bench_task(j);
     CHECK(t.scenario == "S6");
     CHECK(t.lines.size() == 2);
     CHECK(t.gold_line == 1);
+    REQUIRE(t.fields.size() == 2);
+    CHECK_FALSE(t.fields[0]);
+    CHECK(t.fields[1]->at(0) == Field{"EventID", "1"});
+    j["fields"] = json::array({nullptr});
+    CHECK_THROWS(parse_bench_task(j));  // one entry per line
 }

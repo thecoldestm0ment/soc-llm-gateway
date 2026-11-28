@@ -6,6 +6,7 @@
 #include <optional>
 #include <stdexcept>
 #include <string>
+#include <string_view>
 #include <vector>
 
 #include <nlohmann/json.hpp>
@@ -45,6 +46,8 @@ public:
     Kind kind;
     int status;  // the HTTP status for http_status
 };
+
+std::string_view to_string(LlmError::Kind kind);  // "connect", "timeout", "http_status", "bad_response"
 
 class Llm {
 public:

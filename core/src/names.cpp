@@ -33,6 +33,7 @@ std::string_view to_string(AnswerVerdict v) {
         case AnswerVerdict::no_ioc: return "no_ioc";
         case AnswerVerdict::no_target: return "no_target";
         case AnswerVerdict::ambiguous_target: return "ambiguous_target";
+        case AnswerVerdict::malformed: return "malformed";
     }
     return "?";
 }

@@ -1,7 +1,15 @@
 // socgw-bench --tasks <tasks.jsonl> --model-id <id> --mode retrieve|stuff --kv <label>
-//             --out <results.jsonl> [--llm http://127.0.0.1:8090] [--scenario S8|S6] [--max N]
-// Runs every task of the model (and scenario) not yet in --out, appending one line each
-// (flushed and fsynced). Run the same command again to resume after a stop.
+//             --out <results.jsonl> [--meta <json>] [--llm http://127.0.0.1:8090] [--scenario S8|S6] [--max N]
+// socgw-bench --parse-only --tasks <tasks.jsonl> [--model-id <id>]
+//
+// Runs every task of the model (and scenario) not yet in --out, appending one line each; a line
+// counts only once it is written, flushed and fsynced (any failure stops the run, exit 1).
+// Run the same command again to resume after a stop.
+// --meta: the run's conditions (tools/run_bench_pair.sh passes the task file's sha256, the
+// gateway commit, the model and llama-server sha256, ctx, the KV type read back from the
+// server log, the GPUs). The first run writes them to <out>.meta.json; a later run with
+// different conditions, or one that finds results but no meta file, is refused (exit 3), so
+// answers from different setups never end up in one file.
 
 #include <unistd.h>
 
@@ -11,39 +19,40 @@
 #include <fstream>
 #include <iostream>
 #include <map>
+#include <sstream>
 
 #include "bench.hpp"
 #include "socgw/sysmon_line.hpp"
 
 namespace {
 struct Args {
-    std::string tasks, model_id, kv, out, llm = "http://127.0.0.1:8090", scenario;
+    std::string tasks, model_id, kv, out, llm = "http://127.0.0.1:8090", scenario, meta;
     std::string mode = "retrieve";
     long max = -1;
     bool parse_only = false;  // no LLM: report how many document lines the parsers read
 };
 
-// --parse-only: lines, unparsed lines and unparsed answer lines per scenario, over every task.
+// --parse-only: lines, lines with no fields, unparsed answer lines and structured lines per scenario.
 int parse_only(const Args& a) {
     std::ifstream in(a.tasks);
-    std::map<std::string, std::array<long, 4>> by;  // scenario -> tasks, lines, unparsed, gold unparsed
+    std::map<std::string, std::array<long, 5>> by;  // scenario -> tasks, lines, unparsed, gold unparsed, structured
     std::string line;
     while (std::getline(in, line)) {
         const auto j = nlohmann::json::parse(line);
         if (!a.model_id.empty() && j.at("model_id") != a.model_id) continue;
         const auto t = socgw::parse_bench_task(j);
+        size_t unparsed = 0, structured = 0;
+        const auto idx = socgw::build_task_index(t, unparsed, structured);
         auto& c = by[t.scenario];
         ++c[0];
-        for (uint32_t i = 0; i < t.lines.size(); ++i) {
-            const bool empty = socgw::make_event(i, i, t.lines[i]).fields.empty();
-            ++c[1];
-            c[2] += empty;
-            c[3] += empty && i == t.gold_line;
-        }
+        c[1] += static_cast<long>(t.lines.size());
+        c[2] += static_cast<long>(unparsed);
+        c[3] += idx.event(t.gold_line).fields.empty();
+        c[4] += static_cast<long>(structured);
     }
     for (const auto& [sc, c] : by)
-        std::cout << sc << ": " << c[0] << " tasks, " << c[1] << " lines, " << c[2] << " unparsed, " << c[3]
-                  << " answer lines unparsed\n";
+        std::cout << sc << ": " << c[0] << " tasks, " << c[1] << " lines, " << c[4] << " from exported fields, " << c[2]
+                  << " unparsed, " << c[3] << " answer lines unparsed\n";
     return 0;
 }
 
@@ -60,15 +69,67 @@ bool parse(int argc, char** argv, Args& a, std::string& err) {
         else if (f == "--out") a.out = v;
         else if (f == "--llm") a.llm = v;
         else if (f == "--scenario") a.scenario = v;
+        else if (f == "--meta") a.meta = v;
         else if (f == "--max") a.max = std::stol(v);
         else { err = "unknown option " + f; return false; }
     }
-    if (a.parse_only) return !a.tasks.empty() || (err = "--tasks is required", false);
+    if (a.parse_only) {
+        if (a.tasks.empty()) { err = "--tasks is required"; return false; }
+        return true;
+    }
     if (a.tasks.empty() || a.model_id.empty() || a.kv.empty() || a.out.empty()) {
         err = "--tasks, --model-id, --kv and --out are required";
         return false;
     }
     return true;
+}
+
+bool file_has_data(const std::string& path) {
+    std::ifstream f(path, std::ios::binary | std::ios::ate);
+    return f && f.tellg() > 0;
+}
+
+// 0 if the run may (re)start under these conditions; 3 with a message otherwise.
+int check_meta(const Args& a) {
+    const std::string path = a.out + ".meta.json";
+    if (a.meta.empty()) {
+        std::cerr << "warning: no --meta: conditions are not recorded and resuming is not checked\n";
+        return 0;
+    }
+    nlohmann::json now;
+    try {
+        now = nlohmann::json::parse(a.meta);
+    } catch (const std::exception& e) {
+        std::cerr << "socgw-bench: --meta is not JSON: " << e.what() << "\n";
+        return 3;
+    }
+    now["mode"] = a.mode;
+    now["kv_label"] = a.kv;
+    now["model_id"] = a.model_id;
+    std::ifstream in(path);
+    if (!in) {
+        if (file_has_data(a.out)) {
+            std::cerr << "socgw-bench: " << a.out << " has results but no " << path
+                      << ": its conditions are unknown; write to a new --out\n";
+            return 3;
+        }
+        std::ofstream o(path);
+        o << now.dump(2) << "\n";
+        if (!o) {
+            std::cerr << "socgw-bench: cannot write " << path << "\n";
+            return 3;
+        }
+        return 0;
+    }
+    std::stringstream ss;
+    ss << in.rdbuf();
+    const auto before = nlohmann::json::parse(ss.str());
+    if (before != now) {
+        std::cerr << "socgw-bench: the conditions differ from those of the results in " << a.out << "\nrecorded: "
+                  << before.dump() << "\nnow:      " << now.dump() << "\nwrite to a new --out\n";
+        return 3;
+    }
+    return 0;
 }
 }  // namespace
 
@@ -85,6 +146,7 @@ int main(int argc, char** argv) {
         std::cerr << "socgw-bench: --mode must be retrieve or stuff\n";
         return 2;
     }
+    if (const int rc = check_meta(a); rc != 0) return rc;
     const auto done = socgw::done_keys(a.out);
 
     // a cut last line (crash mid-write) must not glue onto the next record
@@ -95,6 +157,10 @@ int main(int argc, char** argv) {
             if (check.get() != '\n') {
                 std::ofstream fix(a.out, std::ios::app);
                 fix << '\n';
+                if (!fix) {
+                    std::cerr << "socgw-bench: cannot write " << a.out << "\n";
+                    return 1;
+                }
             }
         }
     }
@@ -126,18 +192,27 @@ int main(int argc, char** argv) {
 
         const auto rec = socgw::run_bench_task(llm, task, *mode, a.kv, socgw::AskOptions{});
         const std::string text = rec.dump() + "\n";
-        std::fwrite(text.data(), 1, text.size(), out);
-        std::fflush(out);
-        fsync(fileno(out));
+        if (std::fwrite(text.data(), 1, text.size(), out) != text.size() || std::fflush(out) != 0 ||
+            fsync(fileno(out)) != 0) {
+            std::perror("socgw-bench: writing the result failed");
+            std::cerr << "stopped before counting " << task.key << "; run the same command again once the disk is fixed\n";
+            std::fclose(out);
+            return 1;
+        }
         ++ran;
-        ++verdicts[rec["error"].is_null() ? rec["verdict"].get<std::string>() : "error:" + rec["error"]["kind"].get<std::string>()];
+        ++verdicts[rec["error"].is_null() ? rec["verdict"].get<std::string>()
+                                          : "error:" + rec["error"]["stage"].get<std::string>() + ":" +
+                                                rec["error"]["kind"].get<std::string>()];
         if (ran % 10 == 0) {
             const double s = std::chrono::duration<double>(std::chrono::steady_clock::now() - t0).count();
             std::cout << "[" << a.model_id << " " << a.mode << " " << a.kv << "] " << ran << " done, " << skipped
                       << " skipped, " << s << " s\n" << std::flush;
         }
     }
-    std::fclose(out);
+    if (std::fclose(out) != 0) {
+        std::perror("socgw-bench: closing the results file failed");
+        return 1;
+    }
     const double s = std::chrono::duration<double>(std::chrono::steady_clock::now() - t0).count();
     std::cout << "finished: " << ran << " run, " << skipped << " already done, " << s << " s\n";
     for (const auto& [v, n] : verdicts) std::cout << "  " << v << ": " << n << "\n";

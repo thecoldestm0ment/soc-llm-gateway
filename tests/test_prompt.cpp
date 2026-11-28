@@ -107,5 +107,9 @@ TEST_CASE("parse_answer_valid_and_invalid") {
     CHECK(b.evidence.empty());
 
     CHECK_FALSE(parse_answer(R"({"answer":"x","evidence":[-1],"not_found":false})").parsed);
+    CHECK_FALSE(parse_answer(R"({"answer":"x","evidence":[4294967296],"not_found":false})").parsed);  // no wrap to 0
+    CHECK_FALSE(parse_answer(R"({"answer":"x","evidence":[1.5],"not_found":false})").parsed);
+    CHECK(parse_answer(R"({"answer":"x","evidence":[4294967295],"not_found":false})").evidence ==
+          std::vector<uint32_t>{4294967295u});
     CHECK(answer_json_schema()["required"].size() == 3);
 }

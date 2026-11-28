@@ -30,8 +30,15 @@ std::optional<Fields> parse_sysmon_line(std::string_view line);
 //  - Fields without a mapping are kept as sysmon.<Name>.
 Fields to_ecs(const Fields& sysmon);
 
-// parse_sysmon_line + to_ecs. A line that does not parse gives an Event with empty fields
-// (its raw text is kept, so Index::occurs_in_text still sees it).
+// parse_sysmon_line + to_ecs (else parse_ssh_line). A line that does not parse gives an Event
+// with empty fields (its raw text is kept, so Index::occurs_in_text still sees it).
+// Limitation: in the rendered "Name=value" text a value may itself contain " Hashes=..." or
+// another field name, and nothing in the text says which is real. Prefer
+// make_event_from_sysmon when the source has field boundaries (CSV, JSON).
 Event make_event(uint32_t id, uint32_t line_no, std::string raw);
+
+// An event from Sysmon fields with explicit boundaries (Sysmon names, e.g. from the CSV), so a
+// value cannot open a fake field. `raw` is kept for display and text search.
+Event make_event_from_sysmon(uint32_t id, uint32_t line_no, std::string raw, const Fields& sysmon);
 
 }  // namespace socgw

@@ -10,46 +10,59 @@ spec.loader.exec_module(br)
 GOLD = "192.0.2.7"
 
 
-def write(path: Path, rows: list[dict]) -> None:
-    path.write_text("".join(json.dumps(r) + "\n" for r in rows), encoding="utf-8")
+def write(path: Path, rows: list) -> None:
+    path.write_text("".join((json.dumps(r) if isinstance(r, dict) else r) + "\n" for r in rows), encoding="utf-8")
 
 
-def setup(tmp: Path) -> Path:
+def setup(tmp: Path, drop_retrieve: int | None = None) -> Path:
     tasks = [{"key": f"m|S6|2048|0|{i}", "model_id": "m", "scenario": "S6", "length": 2048, "gold": GOLD} for i in range(3)]
     write(tmp / "tasks.jsonl", tasks)
     res = []
-    for i, (ans, verdict) in enumerate([(GOLD, "verified"), ("10.0.0.1", "rejected"), (GOLD, "verified")]):
+    for i, (ans, verdict, lookup) in enumerate([(GOLD, "verified", GOLD), ("10.0.0.1", "rejected", GOLD),
+                                                 (GOLD, "verified", None)]):
+        if i == drop_retrieve:
+            continue
         res.append({"key": tasks[i]["key"], "mode": "retrieve", "kv": "f16", "answer": ans, "verdict": verdict,
                     "error": None, "gold_retrieved": i != 1, "gold_shown": i != 1, "query_error": "",
-                    "retrieved_total": 1, "timings": {"plan_ms": 10.0 + i, "query_ms": 0.1, "reason_ms": 20.0,
-                                                       "verify_ms": 0.1, "total_ms": 31.0 + i}})
-    # stuff: one right, one error (context), one wrong but verified (a verifier miss)
+                    "retrieved_total": 1, "lookup_answer": lookup,
+                    "timings": {"plan_ms": 10.0 + i, "query_ms": 0.1, "reason_ms": 20.0, "verify_ms": 0.1,
+                                "total_ms": 31.0 + i}})
+    # stuff: one right, one system error (context), one wrong but verified (a verifier miss)
     res.append({"key": tasks[0]["key"], "mode": "stuff", "kv": "f16", "answer": GOLD, "verdict": "verified", "error": None})
-    res.append({"key": tasks[1]["key"], "mode": "stuff", "kv": "f16", "answer": None, "verdict": None,
-                "error": {"kind": "http_status", "status": 400, "message": "exceeds the available context"}})
+    res.append({"key": tasks[1]["key"], "mode": "stuff", "kv": "f16", "answer": "", "verdict": None,
+                "error": {"stage": "reason", "kind": "http_status", "status": 400, "message": "exceeds the available context"}})
     res.append({"key": tasks[2]["key"], "mode": "stuff", "kv": "f16", "answer": "10.9.9.9", "verdict": "verified", "error": None})
     res.append('{"key": "cut')  # a crashed line
-    (tmp / "results_a.jsonl").write_text("".join((json.dumps(r) if isinstance(r, dict) else r) + "\n" for r in res), encoding="utf-8")
+    write(tmp / "results_a.jsonl", res)
     write(tmp / "memcliff_baseline.jsonl", [{"key": t["key"], "model_id": "m", "scenario": "S6", "kv": "f16-f16",
                                              "output": GOLD, "correct": i != 0} for i, t in enumerate(tasks)])
     return tmp
 
 
+def overall(s, method):
+    return next(a for a in s["accuracy"] if a["method"] == method and a["length"] == "all")
+
+
 def test_accuracy_and_pairing(tmp_path):
     s = br.build(setup(tmp_path))
-    acc = {(a["method"], a["length"]): a["accuracy"] for a in s["accuracy"]}
-    assert acc[("retrieve", "all")] == 66.7
-    assert acc[("gateway_stuff", "all")] == 33.3
-    assert acc[("memcliff_stuff", "all")] == 66.7
+    assert overall(s, "retrieve")["accuracy"] == 66.7
+    assert overall(s, "gateway_stuff")["accuracy"] == 33.3
+    assert overall(s, "gateway_stuff")["errors"] == 1
+    assert overall(s, "memcliff_stuff")["accuracy"] == 66.7
+    assert overall(s, "lookup")["accuracy"] == 66.7  # the planner alone got tasks 0 and 1
     p = {x["versus"]: x for x in s["paired"]}
     assert p["gateway_stuff"]["only_retrieve"] == 1 and p["gateway_stuff"]["both"] == 1 and p["gateway_stuff"]["neither"] == 1
     assert p["memcliff_stuff"]["only_retrieve"] == 1 and p["memcliff_stuff"]["only_other"] == 1
+    assert p["lookup"]["only_retrieve"] == 1 and p["lookup"]["only_other"] == 1
 
 
-def test_errors_count_as_wrong_and_are_listed(tmp_path):
+def test_errors_are_system_errors_not_blocks(tmp_path):
     s = br.build(setup(tmp_path))
     assert s["errors"] == [{"model_id": "m", "scenario": "S6", "kv": "f16-f16", "method": "gateway_stuff",
-                            "kind": "http_status", "status": 400, "length": 2048, "count": 1}]
+                            "stage": "reason", "kind": "http_status", "status": 400, "length": 2048, "count": 1}]
+    v = {x["method"]: x for x in s["verifier"]}
+    assert v["gateway_stuff"]["answered"] == 2 and v["gateway_stuff"]["system_errors"] == 1
+    assert v["gateway_stuff"]["wrong"] == 1 and v["gateway_stuff"]["wrong_blocked"] == 0  # the error is not a block
 
 
 def test_verifier_precision_and_planner(tmp_path):
@@ -58,6 +71,16 @@ def test_verifier_precision_and_planner(tmp_path):
     assert v["retrieve"]["precision"] == 100.0 and v["retrieve"]["wrong_blocked"] == 1
     assert v["gateway_stuff"]["verified"] == 2 and v["gateway_stuff"]["precision"] == 50.0
     pl = s["planner"][0]
-    assert pl["gold_retrieved"] == 66.7 and pl["n"] == 3
+    assert pl["gold_retrieved"] == 66.7 and pl["planner_finished"] == 3
     md = br.markdown(s)
-    assert "| m | S6 | f16-f16 | 66.7 | 33.3 | 66.7 |" in md
+    assert "| m | S6 | f16-f16 | 66.7 (3/3) | 66.7 (3/3) | 33.3 (3/3) | 66.7 (3/3) |" in md
+    assert "Incomplete" not in md
+
+
+def test_incomplete_runs_are_flagged(tmp_path):
+    s = br.build(setup(tmp_path, drop_retrieve=2))
+    a = overall(s, "retrieve")
+    assert (a["done"], a["expected"], a["missing"], a["complete"]) == (2, 3, 1, False)
+    assert a["accuracy"] == 33.3  # 1 right of 3 expected (task 2, a right one, never ran), not 50% of what ran
+    md = br.markdown(s)
+    assert "33.3 (2/3)" in md and "Incomplete conditions" in md

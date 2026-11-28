@@ -3,6 +3,7 @@
 #include "fixtures.hpp"
 #include "socgw/index.hpp"
 #include "socgw/query.hpp"
+#include "socgw/query_exec.hpp"
 #include "socgw/ssh_line.hpp"
 #include "socgw/sysmon_line.hpp"
 
@@ -15,7 +16,8 @@ const char* kAccepted = "Dec 10 06:55:46 LabSZ sshd[24200]: Accepted publickey f
 TEST_CASE("accepted_publickey") {
     auto f = parse_ssh_line(kAccepted);
     REQUIRE(f);
-    CHECK(fx::has(*f, "@timestamp", "Dec 10 06:55:46"));
+    CHECK(fx::has(*f, "@timestamp", "0000-12-10 06:55:46"));
+    CHECK(fx::has(*f, "syslog.timestamp", "Dec 10 06:55:46"));
     CHECK(fx::has(*f, "host.name", "LabSZ"));
     CHECK(fx::has(*f, "process.name", "sshd"));
     CHECK(fx::has(*f, "process.pid", "24200"));
@@ -29,7 +31,7 @@ TEST_CASE("accepted_publickey") {
 TEST_CASE("failed_invalid_user") {
     auto f = parse_ssh_line("Dec  1 06:55:46 LabSZ sshd[1]: Failed password for invalid user admin from 1.2.3.4 port 22 ssh2");
     REQUIRE(f);
-    CHECK(fx::has(*f, "@timestamp", "Dec  1 06:55:46"));
+    CHECK(fx::has(*f, "@timestamp", "0000-12-01 06:55:46"));
     CHECK(fx::has(*f, "event.action", "failed_password"));
     CHECK(fx::has(*f, "user.name", "admin"));
     CHECK(fx::has(*f, "source.ip", "1.2.3.4"));
@@ -77,6 +79,20 @@ TEST_CASE("ssh_variants") {
     CHECK_FALSE(parse_ssh_line("0.2.7 port 4242 ssh2"));              // cut at the front
     CHECK_FALSE(parse_ssh_line(""));
     CHECK_FALSE(parse_ssh_line("Dec 10 06:55:46 LabSZ kernel: x"));   // no pid
+}
+
+TEST_CASE("ssh_time_range_spans_months") {
+    // string order of "Apr..", "May..", "Jun.." is Apr < Jun < May: the raw text cannot be compared
+    std::vector<Event> events{
+        make_event(0, 0, "Apr 30 10:00:00 h sshd[1]: Accepted password for a from 10.0.0.1 port 1 ssh2"),
+        make_event(1, 1, "May 15 10:00:00 h sshd[2]: Accepted password for b from 10.0.0.2 port 2 ssh2"),
+        make_event(2, 2, "Jun 01 10:00:00 h sshd[3]: Accepted password for c from 10.0.0.3 port 3 ssh2"),
+        make_event(3, 3, "Jul 01 10:00:00 h sshd[4]: Accepted password for d from 10.0.0.4 port 4 ssh2")};
+    auto idx = Index::build(std::move(events));
+    Query q;
+    q.time = TimeRange{"0000-04-01 00:00:00", "0000-06-30 23:59:59"};
+    CHECK(run_query(idx, q).ids == std::vector<uint32_t>{0, 1, 2});
+    CHECK_FALSE(parse_ssh_line("Foo 10 06:55:46 LabSZ sshd[1]: x"));  // not a month: no syslog head
 }
 
 TEST_CASE("make_event_detects_format") {

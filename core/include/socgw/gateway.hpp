@@ -1,15 +1,21 @@
 #pragma once
-// One question in, a verified answer out.
+// One question in, a checked answer out.
 //
 // retrieve (the gateway's design): the planner LLM writes a restricted query (JSON schema),
 // the index runs it, the reasoner LLM answers from those few lines citing their ids, and the
-// verifier checks every IOC of the answer.
+// answer is checked against the events.
 // stuff (the baseline): the reasoner gets the whole log, no query; same prompt format.
+//
+// What "verified" means: every IOC (hash, IP) in the answer is bound to an event the answer may
+// rely on - the single event the query found (target mode) or the events it cites, which must
+// be among those shown to the model (cited mode). It is a provenance check of the values, not a
+// check that the answer's prose is true, nor that the query picked the event the analyst meant.
 
 #include <chrono>
 #include <optional>
 #include <string>
 #include <string_view>
+#include <vector>
 
 #include <nlohmann/json.hpp>
 
@@ -37,17 +43,27 @@ struct Timings {
     int plan_prompt_tokens = 0, reason_prompt_tokens = 0;
 };
 
+// An LLM call that failed: the stage ("plan" or "reason") and the error.
+struct StageError {
+    std::string stage;
+    LlmError::Kind kind;
+    int status = 0;
+    std::string message;
+};
+
 struct AskResult {
     Mode mode = Mode::retrieve;
     std::optional<Query> query;
     std::string query_error;       // the planner failed twice: why the last query was rejected
     QueryResult retrieved;         // retrieve: the query's events; stuff: every event
-    size_t context_included = 0;   // events actually put in the reasoner prompt
-    bool reasoner_called = false;
-    bool answer_truncated = false;  // the reasoner stopped at answer_max_tokens (finish_reason "length")
+    std::vector<uint32_t> shown;   // events put in the reasoner prompt, in prompt order
+    size_t context_included = 0;   // shown.size()
+    bool reasoner_called = false;  // the reasoner was asked (even if the call then failed)
+    bool answer_truncated = false; // the reasoner stopped at answer_max_tokens (finish_reason "length")
     Answer answer;
     Result verification{AnswerVerdict::no_ioc, std::nullopt, {}, {}};
-    std::string verification_mode = "none";  // "target" | "cited" | "none"
+    std::string verification_mode = "none";  // "target" | "cited" | "malformed" | "none"
+    std::optional<StageError> error;  // set when an LLM call failed; earlier stages are kept
     Timings timings;
 };
 
@@ -56,14 +72,21 @@ struct AskResult {
 //     reason; a second rejection ends with query_error (no reasoner call).
 //  2. run_query. No events -> not_found, no reasoner call.
 //  3. reasoner on the first events that fit max_context_chars.
-//  4. verify: answer_field is a hash/IP field and exactly one event matched -> verify_target;
-//     otherwise verify_cited against the events shown to the reasoner.
-// stuff: reasoner on every event, then verify_cited against all of them.
-// LlmError propagates to the caller.
+//  4. apply_verification.
+// stuff: reasoner on every event, then apply_verification.
+// LLM failures do not throw: they end the run with `error` set and the finished stages kept.
 AskResult ask(Llm& llm, const Index& idx, std::string_view question, Mode mode, const AskOptions& opt = {});
 
-// The result as the API returns it: verdicts, the query, the cited lines (raw text) and
-// stage timings. "verdict" at the top level is verification.verdict.
+// Step 4, shared with offline re-verification (it reads r.mode, query, retrieved, shown,
+// answer, answer_truncated):
+//  - reply not the expected JSON, or cut at max_tokens -> malformed (nothing verified)
+//  - retrieve, answer_field is a hash/IP field and the query found exactly one event ->
+//    verify_target on it; any cited id not among `shown` also rejects the answer
+//  - otherwise verify_cited against `shown`
+void apply_verification(AskResult& r, const Index& idx);
+
+// The result as the API returns it: verdicts, the query, the cited lines that were shown (raw
+// text), the error if any, and stage timings. "verdict" at the top level is verification.verdict.
 nlohmann::json to_json(const AskResult& r, const Index& idx);
 
 std::string_view to_string(Mode m);

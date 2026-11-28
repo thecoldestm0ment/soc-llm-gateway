@@ -1,5 +1,7 @@
 #include "socgw/gateway.hpp"
 
+#include <algorithm>
+
 namespace socgw {
 
 namespace {
@@ -32,17 +34,14 @@ ChatResult call(Llm& llm, std::vector<ChatMessage> messages, const nlohmann::jso
     return llm.chat(req);
 }
 
-void reason(Llm& llm, const Index& idx, std::string_view question, AskResult& r, const Context& ctx,
-            std::chrono::milliseconds timeout, int max_tokens) {
-    r.context_included = ctx.included;
+// Throws LlmError (the caller records it).
+void reason(Llm& llm, AskResult& r, const Context& ctx, std::chrono::milliseconds timeout, int max_tokens) {
     r.reasoner_called = true;
     auto c = call(llm, ctx.messages, answer_json_schema(), max_tokens, timeout);
     r.timings.reason_ms += c.wall_ms;
     r.timings.reason_prompt_tokens += c.prompt_tokens;
     r.answer_truncated = c.finish_reason == "length";
     r.answer = parse_answer(c.content);
-    (void)idx;
-    (void)question;
 }
 
 // An @timestamp of the log, so the planner writes time ranges in the log's own format.
@@ -52,6 +51,8 @@ std::string_view timestamp_example(const Index& idx) {
             if (field == "@timestamp") return value;
     return {};
 }
+
+bool contains(const std::vector<uint32_t>& v, uint32_t x) { return std::find(v.begin(), v.end(), x) != v.end(); }
 
 }  // namespace
 
@@ -63,37 +64,76 @@ std::optional<Mode> parse_mode(std::string_view s) {
     return std::nullopt;
 }
 
+void apply_verification(AskResult& r, const Index& idx) {
+    if (!r.answer.parsed || r.answer_truncated) {
+        r.verification = Result{AnswerVerdict::malformed, std::nullopt, {}, {}};
+        r.verification_mode = "malformed";
+        return;
+    }
+    const bool single = r.mode == Mode::retrieve && r.query && r.query->answer_field &&
+                        is_ioc_field(*r.query->answer_field) && r.retrieved.total == 1 && !r.shown.empty();
+    if (single) {
+        r.verification = verify_target(idx, r.retrieved.ids[0], *r.query->answer_field, r.answer.text);
+        r.verification_mode = "target";
+        for (uint32_t id : r.answer.evidence)
+            if (!contains(r.shown, id)) r.verification.bad_citations.push_back(id);
+        if (!r.verification.bad_citations.empty()) r.verification.verdict = AnswerVerdict::rejected;
+    } else {
+        r.verification = verify_cited(idx, r.answer.evidence, r.shown, r.answer.text);
+        r.verification_mode = "cited";
+    }
+}
+
 AskResult ask(Llm& llm, const Index& idx, std::string_view question, Mode mode, const AskOptions& opt) {
     const auto t_start = Clock::now();
     AskResult r;
     r.mode = mode;
+    auto fail = [&](const char* stage, const LlmError& e) {
+        r.error = StageError{stage, e.kind, e.status, e.what()};
+        r.timings.total_ms = ms_since(t_start);
+    };
+    auto verify_now = [&] {
+        const auto t_v = Clock::now();
+        apply_verification(r, idx);
+        r.timings.verify_ms = ms_since(t_v);
+        r.timings.total_ms = ms_since(t_start);
+    };
 
     if (mode == Mode::stuff) {
         r.retrieved.ids.resize(idx.size());
         for (uint32_t i = 0; i < idx.size(); ++i) r.retrieved.ids[i] = i;
         r.retrieved.total = idx.size();
-        reason(llm, idx, question, r, stuff_messages(question, idx), opt.stuff_timeout, opt.answer_max_tokens);
-        const auto t_v = Clock::now();
-        r.verification = verify_cited(idx, r.answer.evidence, r.retrieved.ids, r.answer.text);
-        r.verification_mode = "cited";
-        r.timings.verify_ms = ms_since(t_v);
-        r.timings.total_ms = ms_since(t_start);
+        const Context ctx = stuff_messages(question, idx);
+        r.shown = r.retrieved.ids;
+        r.context_included = ctx.included;
+        try {
+            reason(llm, r, ctx, opt.stuff_timeout, opt.answer_max_tokens);
+        } catch (const LlmError& e) {
+            fail("reason", e);
+            return r;
+        }
+        verify_now();
         return r;
     }
 
     // 1. plan, with one retry on a rejected query
     auto messages = planner_messages(question, timestamp_example(idx));
     std::string error;
-    for (int attempt = 0; attempt < 2 && !r.query; ++attempt) {
-        auto c = call(llm, messages, query_json_schema(), opt.plan_max_tokens, opt.plan_timeout);
-        ++r.timings.plan_calls;
-        r.timings.plan_ms += c.wall_ms;
-        r.timings.plan_prompt_tokens += c.prompt_tokens;
-        r.query = try_parse(c.content, error);
-        if (!r.query) {
-            messages.push_back({"assistant", c.content});
-            messages.push_back({"user", "That query was rejected: " + error + "\nReply with a corrected query (JSON only)."});
+    try {
+        for (int attempt = 0; attempt < 2 && !r.query; ++attempt) {
+            auto c = call(llm, messages, query_json_schema(), opt.plan_max_tokens, opt.plan_timeout);
+            ++r.timings.plan_calls;
+            r.timings.plan_ms += c.wall_ms;
+            r.timings.plan_prompt_tokens += c.prompt_tokens;
+            r.query = try_parse(c.content, error);
+            if (!r.query) {
+                messages.push_back({"assistant", c.content});
+                messages.push_back({"user", "That query was rejected: " + error + "\nReply with a corrected query (JSON only)."});
+            }
         }
+    } catch (const LlmError& e) {
+        fail("plan", e);
+        return r;
     }
     if (!r.query) {
         r.query_error = error;
@@ -114,20 +154,17 @@ AskResult ask(Llm& llm, const Index& idx, std::string_view question, Mode mode, 
 
     // 3. reason over the lines that fit
     const Context ctx = reasoner_messages(question, idx, r.retrieved.ids, opt.max_context_chars);
-    reason(llm, idx, question, r, ctx, opt.reason_timeout, opt.answer_max_tokens);
+    r.shown.assign(r.retrieved.ids.begin(), r.retrieved.ids.begin() + static_cast<std::ptrdiff_t>(ctx.included));
+    r.context_included = ctx.included;
+    try {
+        reason(llm, r, ctx, opt.reason_timeout, opt.answer_max_tokens);
+    } catch (const LlmError& e) {
+        fail("reason", e);
+        return r;
+    }
 
     // 4. verify
-    const auto t_v = Clock::now();
-    if (r.query->answer_field && is_ioc_field(*r.query->answer_field) && r.retrieved.total == 1) {
-        r.verification = verify_target(idx, r.retrieved.ids[0], *r.query->answer_field, r.answer.text);
-        r.verification_mode = "target";
-    } else {
-        const std::span<const uint32_t> shown(r.retrieved.ids.data(), ctx.included);
-        r.verification = verify_cited(idx, r.answer.evidence, shown, r.answer.text);
-        r.verification_mode = "cited";
-    }
-    r.timings.verify_ms = ms_since(t_v);
-    r.timings.total_ms = ms_since(t_start);
+    verify_now();
     return r;
 }
 
@@ -140,16 +177,22 @@ nlohmann::json to_json(const AskResult& r, const Index& idx) {
                          {"source_events", i.source_events},
                          {"line_distance", i.line_distance}});
     }
+    // only cited events the model was shown; the others are in verification.bad_citations
     nlohmann::json citations = nlohmann::json::array();
     for (uint32_t id : r.answer.evidence) {
-        if (id >= idx.size()) continue;
+        if (id >= idx.size() || !contains(r.shown, id)) continue;
         const Event& e = idx.event(id);
         citations.push_back({{"id", e.id}, {"line_no", e.line_no}, {"raw", e.raw}});
     }
+    nlohmann::json error = nullptr;
+    if (r.error)
+        error = {{"stage", r.error->stage}, {"kind", std::string(to_string(r.error->kind))},
+                 {"status", r.error->status}, {"message", r.error->message}};
     const auto& t = r.timings;
     return {
         {"mode", std::string(to_string(r.mode))},
         {"verdict", std::string(to_string(r.verification.verdict))},
+        {"error", error},
         {"answer",
          {{"text", r.answer.text}, {"evidence", r.answer.evidence}, {"not_found", r.answer.not_found},
           {"parsed", r.answer.parsed}, {"truncated", r.answer_truncated}}},

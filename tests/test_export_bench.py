@@ -45,6 +45,23 @@ def test_gold_line_found_once():
         eb.gold_line(lines, "S6", q, "10.9.9.9")
 
 
+def test_csv_fields_keep_boundaries():
+    sf_spec = importlib.util.spec_from_file_location("sysmon_fields", Path(__file__).parent.parent / "tools" / "sysmon_fields.py")
+    sf = importlib.util.module_from_spec(sf_spec)
+    sf_spec.loader.exec_module(sf)
+    fake = "C" * 64
+    text = ('EventID,ProcessId,Image,CommandLine,Hashes\r\n'
+            f'1,4242,C:\\a.exe,"cmd /c echo Hashes=SHA256={fake}",\r\n'
+            '7,4242,C:\\a.exe,,"SHA256=' + "A" * 64 + '"\r\n')
+    rows = sf.rows_from_text(text)
+    line, fields = rows[0]
+    assert line == f"EventID=1 ProcessId=4242 Image=C:\\a.exe CommandLine=cmd /c echo Hashes=SHA256={fake}"
+    # the fake "Hashes=" stays inside CommandLine; there is no Hashes field
+    assert fields == [["EventID", "1"], ["ProcessId", "4242"], ["Image", "C:\\a.exe"],
+                      ["CommandLine", f"cmd /c echo Hashes=SHA256={fake}"]]
+    assert rows[1][1][-1] == ["Hashes", "SHA256=" + "A" * 64]
+
+
 def test_refuses_public_out():
     with pytest.raises(SystemExit):
         eb.check_private(Path("data/bench"))
