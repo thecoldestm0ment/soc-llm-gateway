@@ -55,6 +55,7 @@ struct AskResult {
     Mode mode = Mode::retrieve;
     std::optional<Query> query;
     std::string query_error;       // the planner failed twice: why the last query was rejected
+    bool zero_result_retry = false; // the first query found nothing and the planner was asked once more
     QueryResult retrieved;         // retrieve: the query's events; stuff: every event
     std::vector<uint32_t> shown;   // events put in the reasoner prompt, in prompt order
     size_t context_included = 0;   // shown.size()
@@ -70,7 +71,9 @@ struct AskResult {
 // retrieve:
 //  1. planner (schema-constrained). If parse_query rejects the reply, ask once more with the
 //     reason; a second rejection ends with query_error (no reasoner call).
-//  2. run_query. No events -> not_found, no reasoner call.
+//  2. run_query. No events -> one more planner call with feedback (field placement, exact
+//     values) and its query, if valid, replaces the first; still no events -> not_found, no
+//     reasoner call.
 //  3. reasoner on the first events that fit max_context_chars.
 //  4. apply_verification.
 // stuff: reasoner on every event, then apply_verification.

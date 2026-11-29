@@ -26,7 +26,7 @@ std::string query_a() {
         .dump();
 }
 
-std::string answer_a() { return json{{"answer", fx::SHA256_A}, {"evidence", {0}}, {"not_found", false}}.dump(); }
+std::string answer_a() { return json{{"answer", fx::SHA256_A}, {"evidence", {1}}, {"not_found", false}}.dump(); }
 
 httplib::Result post_ask(const fx::HttpFake& srv, const std::string& body) {
     httplib::Client c(srv.url());

@@ -56,8 +56,9 @@ TEST_CASE("reasoner_tags_lines_with_ids") {
     CHECK(c.included == 2);
     CHECK(c.offered == 2);
     const std::string& u = c.messages.at(1).content;
-    const auto e2 = u.find("[E#2] " + fx::line_proc_b());
-    const auto e0 = u.find("[E#0] " + fx::line_proc_a());
+    // events 2 and 0, shown as 3 and 1
+    const auto e2 = u.find("[E#3] " + fx::line_proc_b());
+    const auto e0 = u.find("[E#1] " + fx::line_proc_a());
     CHECK(e2 != std::string::npos);
     CHECK(e0 != std::string::npos);
     CHECK(e2 < e0);  // order of ids kept
@@ -91,7 +92,8 @@ TEST_CASE("stuff_includes_every_line") {
     auto c = stuff_messages("q", idx);
     CHECK(c.included == 4);
     CHECK(c.offered == 4);
-    for (int i = 0; i < 4; ++i) CHECK(c.messages[1].content.find("[E#" + std::to_string(i) + "] ") != std::string::npos);
+    for (int i = 1; i <= 4; ++i) CHECK(c.messages[1].content.find("[E#" + std::to_string(i) + "] ") != std::string::npos);
+    CHECK(c.messages[1].content.find("[E#0] ") == std::string::npos);
 }
 
 TEST_CASE("parse_answer_valid_and_invalid") {
@@ -112,4 +114,14 @@ TEST_CASE("parse_answer_valid_and_invalid") {
     CHECK(parse_answer(R"({"answer":"x","evidence":[4294967295],"not_found":false})").evidence ==
           std::vector<uint32_t>{4294967295u});
     CHECK(answer_json_schema()["required"].size() == 3);
+}
+
+TEST_CASE("parse_answer_reads_display_ids_back") {
+    // the prompt shows event i as [E#i+1]
+    CHECK(parse_answer(R"({"answer":"x","evidence":[1,3],"not_found":false})", kIdBase).evidence ==
+          std::vector<uint32_t>{0, 2});
+    CHECK_FALSE(parse_answer(R"({"answer":"x","evidence":[0],"not_found":false})", kIdBase).parsed);
+    CHECK(parse_answer(R"({"answer":"x","evidence":[4294967295],"not_found":false})", kIdBase).evidence ==
+          std::vector<uint32_t>{4294967294u});
+    CHECK(answer_json_schema()["properties"]["evidence"]["items"]["minimum"] == kIdBase);
 }

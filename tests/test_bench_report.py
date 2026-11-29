@@ -24,7 +24,7 @@ def setup(tmp: Path, drop_retrieve: int | None = None) -> Path:
             continue
         res.append({"key": tasks[i]["key"], "mode": "retrieve", "kv": "f16", "answer": ans, "verdict": verdict,
                     "error": None, "gold_retrieved": i != 1, "gold_shown": i != 1, "query_error": "",
-                    "retrieved_total": 1, "lookup_answer": lookup,
+                    "retrieved_total": 1, "lookup_answer": lookup, "zero_result_retry": i == 2,
                     "timings": {"plan_ms": 10.0 + i, "query_ms": 0.1, "reason_ms": 20.0, "verify_ms": 0.1,
                                 "total_ms": 31.0 + i}})
     # stuff: one right, one system error (context), one wrong but verified (a verifier miss)
@@ -72,6 +72,7 @@ def test_verifier_precision_and_planner(tmp_path):
     assert v["gateway_stuff"]["verified"] == 2 and v["gateway_stuff"]["precision"] == 50.0
     pl = s["planner"][0]
     assert pl["gold_retrieved"] == 66.7 and pl["planner_finished"] == 3
+    assert pl["zero_retries"] == 1
     md = br.markdown(s)
     assert "| m | S6 | f16-f16 | 66.7 (3/3) | 66.7 (3/3) | 33.3 (3/3) | 66.7 (3/3) |" in md
     assert "Incomplete" not in md

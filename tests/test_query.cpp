@@ -86,8 +86,12 @@ TEST_CASE("schema_matches_allowlist") {
     const json& fields = s["properties"]["filters"]["items"]["properties"]["field"]["enum"];
     REQUIRE(fields.size() == query_fields().size());
     for (size_t i = 0; i < fields.size(); ++i) CHECK(fields[i] == std::string(query_fields()[i]));
-    const json& answers = s["properties"]["answer_field"]["enum"];
-    CHECK(answers.size() == answer_fields().size());
+    // answer_field: required, one of answer_fields() or null
+    const json& any = s["properties"]["answer_field"]["anyOf"];
+    REQUIRE(any.size() == 2);
+    CHECK(any[0]["enum"].size() == answer_fields().size());
+    CHECK(any[1]["type"] == "null");
+    CHECK(std::find(s["required"].begin(), s["required"].end(), "answer_field") != s["required"].end());
     CHECK(s["properties"]["limit"]["maximum"] == kMaxLimit);
     CHECK(s["properties"]["filters"]["items"]["additionalProperties"] == false);
 }

@@ -41,8 +41,14 @@ void reason(Llm& llm, AskResult& r, const Context& ctx, std::chrono::millisecond
     r.timings.reason_ms += c.wall_ms;
     r.timings.reason_prompt_tokens += c.prompt_tokens;
     r.answer_truncated = c.finish_reason == "length";
-    r.answer = parse_answer(c.content);
+    r.answer = parse_answer(c.content, kIdBase);
 }
+
+const char* kZeroFeedback =
+    "That query matched no events in this log. Check that each value is in the field it belongs to "
+    "(a user name goes in user.name, a program path in process.executable, a program name such as sshd "
+    "in process.name) and that every value is copied exactly from the question. Reply with a corrected "
+    "query (JSON only).";
 
 // An @timestamp of the log, so the planner writes time ranges in the log's own format.
 std::string_view timestamp_example(const Index& idx) {
@@ -118,13 +124,18 @@ AskResult ask(Llm& llm, const Index& idx, std::string_view question, Mode mode, 
 
     // 1. plan, with one retry on a rejected query
     auto messages = planner_messages(question, timestamp_example(idx));
-    std::string error;
+    std::string error, last_reply;
+    auto plan_call = [&] {
+        auto c = call(llm, messages, query_json_schema(), opt.plan_max_tokens, opt.plan_timeout);
+        ++r.timings.plan_calls;
+        r.timings.plan_ms += c.wall_ms;
+        r.timings.plan_prompt_tokens += c.prompt_tokens;
+        last_reply = c.content;
+        return c;
+    };
     try {
         for (int attempt = 0; attempt < 2 && !r.query; ++attempt) {
-            auto c = call(llm, messages, query_json_schema(), opt.plan_max_tokens, opt.plan_timeout);
-            ++r.timings.plan_calls;
-            r.timings.plan_ms += c.wall_ms;
-            r.timings.plan_prompt_tokens += c.prompt_tokens;
+            auto c = plan_call();
             r.query = try_parse(c.content, error);
             if (!r.query) {
                 messages.push_back({"assistant", c.content});
@@ -142,10 +153,28 @@ AskResult ask(Llm& llm, const Index& idx, std::string_view question, Mode mode, 
         return r;
     }
 
-    // 2. search
-    const auto t_q = Clock::now();
+    // 2. search; a query that finds nothing gets one more planner call with feedback
+    auto t_q = Clock::now();
     r.retrieved = run_query(idx, *r.query);
     r.timings.query_ms = ms_since(t_q);
+    if (r.retrieved.ids.empty()) {
+        r.zero_result_retry = true;
+        messages.push_back({"assistant", last_reply});
+        messages.push_back({"user", kZeroFeedback});
+        try {
+            auto c = plan_call();
+            std::string second_error;
+            if (auto second = try_parse(c.content, second_error)) {  // else keep the first query
+                t_q = Clock::now();
+                r.retrieved = run_query(idx, *second);
+                r.timings.query_ms += ms_since(t_q);
+                r.query = std::move(second);
+            }
+        } catch (const LlmError& e) {
+            fail("plan", e);
+            return r;
+        }
+    }
     if (r.retrieved.ids.empty()) {
         r.answer = Answer{"No matching events.", {}, true, true};
         r.timings.total_ms = ms_since(t_start);
@@ -198,6 +227,7 @@ nlohmann::json to_json(const AskResult& r, const Index& idx) {
           {"parsed", r.answer.parsed}, {"truncated", r.answer_truncated}}},
         {"query", r.query ? to_json(*r.query) : nlohmann::json(nullptr)},
         {"query_error", r.query_error},
+        {"zero_result_retry", r.zero_result_retry},
         {"retrieved", {{"ids", r.retrieved.ids}, {"total", r.retrieved.total}}},
         {"context_included", r.context_included},
         {"reasoner_called", r.reasoner_called},

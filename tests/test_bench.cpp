@@ -40,7 +40,9 @@ std::string query_target_a() {
         .dump();
 }
 
+// A reply citing these events (as the 1-based ids the prompt shows).
 std::string answer(const std::string& text, std::vector<uint32_t> ev) {
+    for (auto& id : ev) id += kIdBase;
     return json{{"answer", text}, {"evidence", ev}, {"not_found", false}}.dump();
 }
 }  // namespace
@@ -133,6 +135,10 @@ TEST_CASE("reverify_rechecks_recorded_answers") {
     CHECK(r["verdict_before"] == "verified");
     CHECK(r["timings"]["total_ms"] == 5.0);
     CHECK(r["gold_retrieved"] == true);
+    CHECK(r["zero_result_retry"] == false);  // not in the old record
+    old["zero_result_retry"] = true;
+    CHECK(reverify_record(t, old)["zero_result_retry"] == true);  // kept: the record holds the final query
+    old.erase("zero_result_retry");
 
     // a reply that did not parse, once verified from its raw text, is now malformed
     old["answer"] = "The SHA256 is " + fx::SHA256_A;

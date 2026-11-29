@@ -133,7 +133,8 @@ function render(j) {
            <div class="meta">${MEANING[j.verdict] || ""}</div>`;
   if (j.answer.truncated) h += `<div class="err">The answer was cut at the token limit.</div>`;
   if (j.query_error) h += `<div class="err">Query rejected: ${esc(j.query_error)}</div>`;
-  if (v.bad_citations && v.bad_citations.length) h += `<div class="err">Cited events the model was not shown: ${esc(v.bad_citations.join(", "))}</div>`;
+  if (j.zero_result_retry) h += `<div class="meta">The first query found nothing; the planner was asked once more.</div>`;
+  if (v.bad_citations && v.bad_citations.length) h += `<div class="err">Cited events the model was not shown: ${esc(v.bad_citations.map(id => "E#" + (id + 1)).join(", "))}</div>`;
   if (items.length) {
     // a distance needs an anchor: the target event, or at least one valid cited event
     const anchored = v.mode === "target" || (j.answer.evidence || []).length > (v.bad_citations || []).length;
@@ -142,7 +143,7 @@ function render(j) {
         <td class="mono">${esc((it.source_events || []).join(", "))}</td><td>${it.verdict === "swapped" && anchored ? esc(it.line_distance) : ""}</td></tr>`).join("") + `</table>`;
   }
   if (j.citations && j.citations.length) {
-    h += `<h2>Cited log lines</h2>` + j.citations.map(c => `<div class="meta">E#${c.id} · line ${c.line_no + 1}</div><div class="line">${highlight(c.raw, items)}</div>`).join("");
+    h += `<h2>Cited log lines</h2>` + j.citations.map(c => `<div class="meta">E#${c.id + 1} · line ${c.line_no + 1}</div><div class="line">${highlight(c.raw, items)}</div>`).join("");
   }
   if (j.query) h += `<h2>Query the model wrote</h2><pre>${esc(JSON.stringify(j.query, null, 2))}</pre>`;
   h += `<h2>Time</h2>${timings(j.timings)}`;

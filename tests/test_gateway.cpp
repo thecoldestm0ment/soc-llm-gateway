@@ -26,9 +26,13 @@ std::string query_a() {
         .dump();
 }
 
-std::string answer(const std::string& text, Ids evidence) {
-    return json{{"answer", text}, {"evidence", evidence}, {"not_found", false}}.dump();
+// A reasoner reply citing these events (written as the ids the prompt shows them with).
+std::string answer(const std::string& text, Ids events) {
+    for (auto& id : events) id += kIdBase;
+    return json{{"answer", text}, {"evidence", events}, {"not_found", false}}.dump();
 }
+
+const std::string kNoMatch = R"({"filters":[{"field":"process.pid","op":"eq","values":["9999"]}],"answer_field":null,"limit":5})";
 
 const char* kQuestion = "What is the SHA256 of cmd.exe started at 2019-03-12 11:00:00.123 with PID 4242?";
 }  // namespace
@@ -49,8 +53,10 @@ TEST_CASE("retrieve_happy_path_verifies_target") {
     CHECK(r.timings.plan_prompt_tokens == 100);
     // the reasoner saw only the one retrieved line
     const auto& user = llm.requests[1].messages.at(1).content;
-    CHECK(user.find("[E#0] ") != std::string::npos);
-    CHECK(user.find("[E#1] ") == std::string::npos);
+    CHECK(user.find("[E#1] ") != std::string::npos);  // event 0, shown from 1
+    CHECK(user.find("[E#0] ") == std::string::npos);
+    CHECK(user.find("[E#2] ") == std::string::npos);
+    CHECK(r.answer.evidence == Ids{0});  // the cited 1 is read back as event 0
 }
 
 TEST_CASE("invalid_query_is_retried_once") {
@@ -77,15 +83,65 @@ TEST_CASE("invalid_query_twice_stops") {
     CHECK(r.answer.not_found);
 }
 
-TEST_CASE("zero_results_skip_reasoner") {
+TEST_CASE("zero_results_retry_once_then_skip_reasoner") {
     auto idx = index_of(fx::doc_lines());
-    const std::string none = R"({"filters":[{"field":"process.pid","op":"eq","values":["9999"]}],"limit":5})";
-    fx::FakeLlm llm({none});
+    fx::FakeLlm llm({kNoMatch, kNoMatch});
     auto r = ask(llm, idx, kQuestion, Mode::retrieve);
-    CHECK(llm.requests.size() == 1);
+    CHECK(llm.requests.size() == 2);  // one retry, no reasoner
+    CHECK(r.zero_result_retry);
+    CHECK(r.timings.plan_calls == 2);
     CHECK_FALSE(r.reasoner_called);
     CHECK(r.answer.not_found);
     CHECK(r.verification.verdict == AnswerVerdict::no_ioc);
+    // the retry shows the model its query and says what to check
+    const auto& retry = llm.requests[1].messages;
+    CHECK(retry[retry.size() - 2].role == "assistant");
+    CHECK(retry[retry.size() - 2].content == kNoMatch);
+    CHECK(retry.back().content.find("matched no events") != std::string::npos);
+    CHECK(retry.back().content.find("user.name") != std::string::npos);
+    CHECK(to_json(r, idx)["zero_result_retry"] == true);
+}
+
+TEST_CASE("zero_results_retry_can_find_the_event") {
+    auto idx = index_of(fx::doc_lines());
+    fx::FakeLlm llm({kNoMatch, query_a(), answer(fx::SHA256_A, {0})});
+    auto r = ask(llm, idx, kQuestion, Mode::retrieve);
+    CHECK(r.zero_result_retry);
+    CHECK(r.timings.plan_calls == 2);
+    REQUIRE(r.query);
+    CHECK(r.query->answer_field == "process.hash.sha256");  // the second query replaced the first
+    CHECK(r.retrieved.ids == Ids{0});
+    CHECK(r.verification_mode == "target");
+    CHECK(r.verification.verdict == AnswerVerdict::verified);
+}
+
+TEST_CASE("invalid_zero_result_retry_keeps_the_first_query") {
+    auto idx = index_of(fx::doc_lines());
+    fx::FakeLlm llm({kNoMatch, "not json"});
+    auto r = ask(llm, idx, kQuestion, Mode::retrieve);
+    CHECK(r.zero_result_retry);
+    REQUIRE(r.query);
+    CHECK(r.query->filters.at(0).values == std::vector<std::string>{"9999"});
+    CHECK(r.query_error.empty());
+    CHECK(r.answer.not_found);
+    CHECK_FALSE(r.reasoner_called);
+}
+
+TEST_CASE("first_query_with_events_is_not_retried") {
+    auto idx = index_of(fx::doc_lines());
+    fx::FakeLlm llm({query_a(), answer(fx::SHA256_A, {0})});
+    auto r = ask(llm, idx, kQuestion, Mode::retrieve);
+    CHECK_FALSE(r.zero_result_retry);
+    CHECK(r.timings.plan_calls == 1);
+}
+
+TEST_CASE("citing_display_id_zero_is_malformed") {
+    // ids start at 1 in the prompt (and the schema), so 0 names no line
+    auto idx = index_of(fx::doc_lines());
+    fx::FakeLlm llm({query_a(), R"({"answer":")" + fx::SHA256_A + R"(","evidence":[0],"not_found":false})"});
+    auto r = ask(llm, idx, kQuestion, Mode::retrieve);
+    CHECK_FALSE(r.answer.parsed);
+    CHECK(r.verification.verdict == AnswerVerdict::malformed);
 }
 
 TEST_CASE("swapped_answer_is_rejected") {
@@ -134,7 +190,7 @@ TEST_CASE("stuff_mode_sends_all_lines") {
     auto r = ask(llm, idx, kQuestion, Mode::stuff);
     CHECK(llm.requests.size() == 1);
     const auto& user = llm.requests[0].messages.at(1).content;
-    for (int i = 0; i < 4; ++i) CHECK(user.find("[E#" + std::to_string(i) + "] ") != std::string::npos);
+    for (int i = 1; i <= 4; ++i) CHECK(user.find("[E#" + std::to_string(i) + "] ") != std::string::npos);
     CHECK(r.context_included == 4);
     CHECK(r.verification_mode == "cited");
     CHECK(r.verification.verdict == AnswerVerdict::verified);

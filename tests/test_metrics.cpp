@@ -71,7 +71,7 @@ TEST_CASE("ui_and_metrics_are_served") {
     auto idx = index_of(fx::doc_lines());
     const std::string q = json{{"filters", {{{"field", "event.code"}, {"op", "eq"}, {"values", {"3"}}}}},
                                {"answer_field", "destination.ip"}, {"limit", 5}}.dump();
-    const std::string a = json{{"answer", "192.168.1.1"}, {"evidence", {3}}, {"not_found", false}}.dump();
+    const std::string a = json{{"answer", "192.168.1.1"}, {"evidence", {4}}, {"not_found", false}}.dump();
     fx::FakeLlm llm({q, a});
     fx::HttpFake srv([&](httplib::Server& s) { add_routes(s, llm, idx, AskOptions{}); });
     httplib::Client c(srv.url());

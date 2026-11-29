@@ -139,7 +139,8 @@ def planner(rows: list[dict]) -> list[dict]:
                     "gold_retrieved": pct(sum(bool(r["gold_retrieved"]) for r in finished), n),
                     "gold_shown": pct(sum(bool(r.get("gold_shown")) for r in finished), n),
                     "query_error": sum(bool(r.get("query_error")) for r in finished),
-                    "zero_results": sum(r.get("retrieved_total") == 0 and not r.get("query_error") for r in finished)})
+                    "zero_results": sum(r.get("retrieved_total") == 0 and not r.get("query_error") for r in finished),
+                    "zero_retries": sum(bool(r.get("zero_result_retry")) for r in finished)})
     return out
 
 
@@ -221,11 +222,11 @@ def markdown(summary: dict) -> str:
     if incomplete:
         lines += ["", "**Incomplete conditions (do not read as final):**", ""] + [f"- {x}" for x in incomplete]
     lines += ["", "## Planner (retrieve, runs whose planner finished)", "",
-              "| model | task | KV | finished/runs | gold retrieved % | gold shown % | query errors | zero results |",
-              "| --- | --- | --- | --- | --- | --- | --- | --- |"]
+              "| model | task | KV | finished/runs | gold retrieved % | gold shown % | query errors | zero results | zero-result retries |",
+              "| --- | --- | --- | --- | --- | --- | --- | --- | --- |"]
     for p in summary["planner"]:
         lines.append(f"| {p['model_id']} | {p['scenario']} | {p['kv']} | {p['planner_finished']}/{p['runs']} | "
-                     f"{p['gold_retrieved']} | {p['gold_shown']} | {p['query_error']} | {p['zero_results']} |")
+                     f"{p['gold_retrieved']} | {p['gold_shown']} | {p['query_error']} | {p['zero_results']} | {p['zero_retries']} |")
     lines += ["", "## Verifier (answered runs only)", "",
               "| model | task | KV | method | answered | verified | precision % | wrong | wrong blocked | malformed | system errors |",
               "| --- | --- | --- | --- | --- | --- | --- | --- | --- | --- | --- |"]

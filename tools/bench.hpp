@@ -37,7 +37,7 @@ std::string done_key(const std::string& key, Mode mode, const std::string& kv);
 // Fields: key, model_id, scenario, length, mode, kv, unparsed_lines, structured_lines,
 // error (null | {stage, kind, status, message}), verdict (null when the run stopped before
 // verification), verification_mode, item_verdicts, bad_citations, answer, evidence, parsed,
-// truncated, query, query_error, retrieved_total, context_included, gold_retrieved (null if the
+// truncated, query, query_error, zero_result_retry, retrieved_total, context_included, gold_retrieved (null if the
 // planner did not finish), gold_shown, lookup_answer (retrieve: the answer_field value of the
 // single event the query found, i.e. answering without the second LLM call; else null), timings.
 nlohmann::json run_bench_task(Llm& llm, const BenchTask& t, Mode mode, const std::string& kv, const AskOptions& opt);

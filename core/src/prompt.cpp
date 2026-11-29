@@ -18,7 +18,7 @@ std::string render(const Event& e) {
     std::string raw = e.raw;
     replace_all(raw, "</logs>", "<\\/logs>");
     replace_all(raw, "<logs>", "<\\logs>");
-    return "[E#" + std::to_string(e.id) + "] " + raw;
+    return "[E#" + std::to_string(static_cast<uint64_t>(e.id) + kIdBase) + "] " + raw;
 }
 
 const char* kReasonerSystem =
@@ -70,7 +70,11 @@ std::vector<ChatMessage> planner_messages(std::string_view question, std::string
         "  eq, prefix and contains take exactly one value; in takes one or more.\n"
         "- time is optional. It compares @timestamp as text, so write from and to exactly in this log's\n"
         "  format, for example " + ts + " (keep the same separators and digits).\n"
-        "- answer_field is optional: the field whose value answers the question (one of: " + answers + ").\n"
+        "- answer_field: the field whose value answers the question (one of: " + answers + ").\n"
+        "  Always set it when the question asks for one value (a hash, an IP, a user, a PID); use null only\n"
+        "  when the question asks for a list or a count.\n"
+        "- Put each value in the field it belongs to: user names in user.name, program paths in\n"
+        "  process.executable, program names such as sshd in process.name.\n"
         "- limit is 1-50; use a small limit when the question asks about one event.\n"
         "- Copy names, numbers and times from the question exactly. process.start is the process creation time\n"
         "  as written in the question (e.g. 2019-03-12 11:00:00.123).\n"
@@ -89,7 +93,8 @@ std::vector<ChatMessage> planner_messages(std::string_view question, std::string
         "{\"field\": \"event.code\", \"op\": \"eq\", \"values\": [\"3\"]}], \"answer_field\": \"destination.ip\", \"limit\": 20}\n"
         "Q: Which processes started between 11:00 and 11:05 on 2019-03-12?\n"
         "A: {\"filters\": [{\"field\": \"event.code\", \"op\": \"eq\", \"values\": [\"1\"]}], "
-        "\"time\": {\"from\": \"2019-03-12 11:00:00.000000\", \"to\": \"2019-03-12 11:05:00.000000\"}, \"limit\": 50}\n"
+        "\"time\": {\"from\": \"2019-03-12 11:00:00.000000\", \"to\": \"2019-03-12 11:05:00.000000\"}, "
+        "\"answer_field\": null, \"limit\": 50}\n"
         "Q: From which IP address did alice log in with a public key?\n"
         "A: {\"filters\": [{\"field\": \"user.name\", \"op\": \"eq\", \"values\": [\"alice\"]}, "
         "{\"field\": \"event.action\", \"op\": \"eq\", \"values\": [\"accepted_publickey\"]}], "
@@ -113,14 +118,14 @@ const nlohmann::json& answer_json_schema() {
         {"type", "object"},
         {"properties",
          {{"answer", {{"type", "string"}}},
-          {"evidence", {{"type", "array"}, {"items", {{"type", "integer"}, {"minimum", 0}}}}},
+          {"evidence", {{"type", "array"}, {"items", {{"type", "integer"}, {"minimum", kIdBase}}}}},
           {"not_found", {{"type", "boolean"}}}}},
         {"required", {"answer", "evidence", "not_found"}},
         {"additionalProperties", false}};
     return schema;
 }
 
-Answer parse_answer(std::string_view content) {
+Answer parse_answer(std::string_view content, uint32_t id_base) {
     Answer a;
     try {
         const auto j = nlohmann::json::parse(content);
@@ -129,15 +134,17 @@ Answer parse_answer(std::string_view content) {
             // ids are event numbers: integers in 0..UINT32_MAX; anything else makes the reply
             // malformed (no silent wrap-around, e.g. 4294967296 -> 0)
             if (!id.is_number_integer()) throw std::invalid_argument("evidence id is not an integer");
+            int64_t v = 0;
             if (id.is_number_unsigned()) {
                 const auto u = id.get<uint64_t>();
                 if (u > UINT32_MAX) throw std::out_of_range("evidence id out of range");
-                a.evidence.push_back(static_cast<uint32_t>(u));
+                v = static_cast<int64_t>(u);
             } else {
-                const auto v = id.get<int64_t>();
-                if (v < 0 || v > static_cast<int64_t>(UINT32_MAX)) throw std::out_of_range("evidence id out of range");
-                a.evidence.push_back(static_cast<uint32_t>(v));
+                v = id.get<int64_t>();
             }
+            if (v < static_cast<int64_t>(id_base) || v > static_cast<int64_t>(UINT32_MAX))
+                throw std::out_of_range("evidence id out of range");
+            a.evidence.push_back(static_cast<uint32_t>(v - id_base));
         }
         a.not_found = j.at("not_found").get<bool>();
     } catch (const std::exception&) {

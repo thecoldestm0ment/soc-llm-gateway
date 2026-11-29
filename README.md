@@ -44,10 +44,18 @@ caveats and the fixes these results point to: [docs/m2_results.md](docs/m2_resul
 
 ## Status
 
-**M2 is done: evaluation tooling, metrics, UI and the GPU runs** (results above). All tests pass:
-115 C++ test cases under ASan+UBSan and 10 Python tests. Next (M2.2):
-- 1-based line ids in prompts, which fixes an off-by-one in citations;
-- a planner retry when a query finds nothing.
+**M2 is done: evaluation tooling, metrics, UI and the GPU runs** (results above).
+
+**M2.2 (code done, GPU re-run of retrieve pending):** fixes for what the M2 runs showed.
+- Prompts show line ids from 1 ( is event 0) and map cited ids back. With 0-based ids,
+  models cited  for , and 149 of 800 correct S8 answers lost their citation.
+- A query that finds nothing gets one more planner call with feedback (which field a user name,
+  a program path or a program name goes in; copy values exactly). If it still finds nothing,
+  the answer is "not found" and the reasoner is not called.
+-  is required (it may be null), and the planner prompt says to set it whenever
+  the question asks for one value. Llama had left it out of every S6 query.
+
+All tests pass: 120 C++ test cases under ASan+UBSan and 10 Python tests.
 
 Fixes after an external review (M2.1):
 - **Field boundaries.** Sysmon events are indexed from their fields with explicit boundaries

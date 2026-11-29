@@ -91,9 +91,12 @@ const nlohmann::json& query_json_schema() {
             {"properties",
              {{"filters", {{"type", "array"}, {"items", filter}, {"maxItems", kMaxFilters}}},
               {"time", time},
-              {"answer_field", {{"type", "string"}, {"enum", enum_of(answer_fields())}}},
+              // required but nullable: the model has to decide it every time (M2: Llama left it
+              // out of every S6 query when it was optional)
+              {"answer_field",
+               {{"anyOf", {{{"type", "string"}, {"enum", enum_of(answer_fields())}}, {{"type", "null"}}}}}},
               {"limit", {{"type", "integer"}, {"minimum", 1}, {"maximum", kMaxLimit}}}}},
-            {"required", {"filters", "limit"}},
+            {"required", {"filters", "answer_field", "limit"}},
             {"additionalProperties", false}};
     }();
     return schema;
