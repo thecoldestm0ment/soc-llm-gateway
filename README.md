@@ -28,10 +28,26 @@ It checks where the values came from. It does not check whether the answer's pro
 whether the query picked the event the analyst meant. A reply that is not the expected JSON, or
 that hit the token limit, is `malformed`: nothing in it is verified.
 
+## Results so far (M2, real Sysmon/OpenSSH logs, 2×V100 per model)
+
+| | retrieve (this gateway) | whole log in the prompt |
+| --- | --- | --- |
+| Sysmon hash lookup (S8), Llama 3.1 8B and Gemma 3 12B, f16 or 4-bit KV | **200/200 at every length**, 2K–129K | 57.5–79.5% overall; 36–48% at 96K–129K |
+| OpenSSH login IP (S6), Gemma 3 12B | **200/200** | 67.5–89.5% |
+| OpenSSH login IP (S6), Llama 3.1 8B | 44–52%: the planner put user names in the wrong field | 61–98.5% |
+| Latency p50 at 96K+ | 1.4 s (Llama), 3.9 s (Gemma) | 68 s, 164 s |
+| Wrong answers marked `verified` | 0 | 16–20 per model (cited mode) |
+
+The questions are structured lookups: they name the event's fields. Retrieval is built for this
+case, and whole-log prompting fails at it. Open-ended questions are not measured. Details,
+caveats and the fixes these results point to: [docs/m2_results.md](docs/m2_results.md).
+
 ## Status
 
-**M2 (evaluation tooling, metrics, UI) is built; the GPU runs are next.** All tests pass:
-115 C++ test cases under ASan+UBSan and 10 Python tests.
+**M2 is done: evaluation tooling, metrics, UI and the GPU runs** (results above). All tests pass:
+115 C++ test cases under ASan+UBSan and 10 Python tests. Next (M2.2):
+- 1-based line ids in prompts, which fixes an off-by-one in citations;
+- a planner retry when a query finds nothing.
 
 Fixes after an external review (M2.1):
 - **Field boundaries.** Sysmon events are indexed from their fields with explicit boundaries
