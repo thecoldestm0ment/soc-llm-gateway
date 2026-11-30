@@ -28,15 +28,16 @@ It checks where the values came from. It does not check whether the answer's pro
 whether the query picked the event the analyst meant. A reply that is not the expected JSON, or
 that hit the token limit, is `malformed`: nothing in it is verified.
 
-## Results so far (M2, real Sysmon/OpenSSH logs, 2×V100 per model)
+## Results so far (M2 and M2.2, real Sysmon/OpenSSH logs, 2×V100 per model)
 
 | | retrieve (this gateway) | whole log in the prompt |
 | --- | --- | --- |
 | Sysmon hash lookup (S8), Llama 3.1 8B and Gemma 3 12B, f16 or 4-bit KV | **200/200 at every length**, 2K–129K | 57.5–79.5% overall; 36–48% at 96K–129K |
 | OpenSSH login IP (S6), Gemma 3 12B | **200/200** | 67.5–89.5% |
-| OpenSSH login IP (S6), Llama 3.1 8B | 44–52%: the planner put user names in the wrong field | 61–98.5% |
-| Latency p50 at 96K+ | 1.4 s (Llama), 3.9 s (Gemma) | 68 s, 164 s |
+| OpenSSH login IP (S6), Llama 3.1 8B | 44–60%: the planner puts user names in the wrong field | 61–98.5% |
+| Latency p50 at 96K+ | 1.9 s (Llama), 4.0 s (Gemma) | 68 s, 164 s |
 | Wrong answers marked `verified` | 0 | 16–20 per model (cited mode) |
+| Right S8 answers whose citation failed the check | 1/400 (Gemma), 16/400 (Llama) | |
 
 The questions are structured lookups: they name the event's fields. Retrieval is built for this
 case, and whole-log prompting fails at it. Open-ended questions are not measured. Details,
@@ -46,14 +47,22 @@ caveats and the fixes these results point to: [docs/m2_results.md](docs/m2_resul
 
 **M2 is done: evaluation tooling, metrics, UI and the GPU runs** (results above).
 
-**M2.2 (code done, GPU re-run of retrieve pending):** fixes for what the M2 runs showed.
-- Prompts show line ids from 1 ( is event 0) and map cited ids back. With 0-based ids,
-  models cited  for , and 149 of 800 correct S8 answers lost their citation.
-- A query that finds nothing gets one more planner call with feedback (which field a user name,
-  a program path or a program name goes in; copy values exactly). If it still finds nothing,
-  the answer is "not found" and the reasoner is not called.
--  is required (it may be null), and the planner prompt says to set it whenever
-  the question asks for one value. Llama had left it out of every S6 query.
+**M2.2 is done** (retrieve re-run on the GPUs, 2026-12-01): fixes for what the M2 runs showed.
+- **Line ids from 1.** Prompts show line ids from 1 (`[E#1]` is event 0) and map cited ids
+  back. With 0-based ids, models cited `1` for `[E#0]`, and 149 of 800 right S8 answers failed
+  the citation check. Now 17 do. Llama's remaining 16 cite the position of the one line shown.
+- **Zero-result retry.** A query that finds nothing gets one more planner call with feedback.
+  If it still finds nothing, the answer is "not found" and the reasoner is not called. The
+  retry rescued none of Llama's 192 empty S6 queries: Llama kept the user name in
+  `process.name`.
+- **`answer_field` required.** It may be null, and the planner prompt says to set it whenever
+  the question asks for one value. Gemma, and Llama on S8, now set it every time, so answering
+  straight from the found event is 100% right there.
+
+Next (M2.3):
+- retry feedback computed from the index: per-filter match counts, and the fields a value
+  does occur in;
+- citation ids local to the prompt (1…n in prompt order).
 
 All tests pass: 120 C++ test cases under ASan+UBSan and 10 Python tests.
 

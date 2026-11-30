@@ -122,15 +122,80 @@ right and bound to the found event, but whose citation was invalid:
 | Llama | S8 | 99 / 400 | 80 of 99 |
 
 In those cases the found event was `[E#0]` and the model cited `1`: an off-by-one from 0-based ids.
+The answer line is the first line of the document in 40 of the 200 S8 tasks per model.
 This is a prompt-design flaw. It reduces the share of right answers shown as verified; it never
 lets a wrong value through.
 
-## Next (M2.2)
+## M2.2: re-run of retrieve (2026-12-01)
 
-1. **1-based line ids** in prompts (`[E#1]`…), mapped back to event ids. The off-by-one is
-   expected to disappear.
-2. **Planner robustness.**
-   - After a query that finds nothing, allow one retry with feedback, the way a rejected query
-     is already retried.
-   - Ask for `answer_field` whenever the question asks for a value.
-3. **Re-run retrieve only.** About 30 minutes per GPU pair; stuff results stay as they are.
+**What changed** (code `cd401b7`):
+- Prompts show line ids from 1 (`[E#1]` is event 0), and cited ids are mapped back.
+- A query that finds nothing gets one more planner call. The feedback names the field a user
+  name, a program path or a program name belongs in, and asks for values copied exactly.
+- `answer_field` is required (it may be null). The planner prompt says to set it whenever the
+  question asks for one value.
+
+**How it was run.**
+- Only retrieve ran again, on the same server, models, llama-server and settings as M2. Each
+  results file records its conditions (`.meta.json`); the task file is the one with structured
+  Sysmon fields that the M2 re-verification used.
+- The stuff columns are the M2 results, re-verified. Their prompts still had 0-based ids.
+
+### Before and after
+
+| | M2 | M2.2 |
+| --- | --- | --- |
+| Gemma S8: right answers rejected for their citation (both KV) | 50 / 400 | **1 / 400** |
+| Llama S8: same | 99 / 400 | **16 / 400** |
+| `answer_field` set: Gemma S6, f16 / q4_0 | 160 / 168 of 200 | **200 / 200** |
+| `answer_field` set: Llama S8, f16 / q4_0 | 64 / 150 of 200 | **200 / 200** |
+| `answer_field` set: Llama S6, f16 / q4_0 | 0 / 0 of 200 | 0 / 48 |
+| lookup accuracy: Gemma S6, f16 / q4_0 | 80.0 / 84.0 | **100.0 / 100.0** |
+| lookup accuracy: Llama S8, f16 / q4_0 | 32.0 / 75.0 | **100.0 / 100.0** |
+| lookup accuracy: Llama S6, f16 / q4_0 | 0.0 / 0.0 | 0.0 / 16.0 |
+| retrieve accuracy: Llama S6, f16 / q4_0 | 44.0 / 52.0 | 44.0 / 60.0 |
+| Llama S6 queries that found nothing, f16 / q4_0 | 112 / 96 | 112 / 80 |
+| …of which the retry rescued | (no retry) | **0 of 192** |
+| retrieve latency p50 / p95, Llama | 1.4 s / 2.1 s | 1.9 s / 2.1 s |
+| retrieve latency p50 / p95, Gemma | 3.9 s / 5.3 s | 4.0 s / 5.4 s |
+
+Every other retrieve accuracy is unchanged at 100.0, and no wrong answer was marked `verified`.
+
+### Reading
+
+**The citation fix worked for Gemma. Llama's remaining misses come from another cause.**
+- In all 16 Llama cases, the query found one event and the model cited `1`. That is the
+  position of the only line shown, not its id (the line was `[E#2]`, `[E#8]`, …).
+- Gemma's one case cited `[E#4]` for `[E#3]`.
+
+**`answer_field` is now set wherever Gemma, and Llama on S8, answer one value.** lookup
+(answering from the found event, with no second LLM call) is 100% there. Llama still leaves it
+null for most S6 questions.
+
+**The zero-result retry rescued nothing.**
+- Every final query that found nothing still had the user name in `process.name` (112 of 112
+  at f16, 80 of 80 at q4_0).
+- In 56 of the 112 at f16, the retry added a correct `user.name` filter but kept the wrong
+  one. Filters are ANDed, so the query still found nothing.
+- Others added a `source.ip` filter, the field the question asks for, with a made-up value:
+  `*`, the user name, or an IP not in the log.
+- The miss depends on the user name, not on the document. At f16, 14 of the 25 names miss at
+  every length and the other 11 never do (q4_0: 10 and 15).
+- The q4_0 gain (52 → 60) came from better first queries: no retry ended with events.
+- The retry costs one more planner call. On Llama S6 at f16, p50 rose from 0.7 s to 1.6 s; over
+  all of Llama's retrieve runs, from 1.4 s to 1.9 s.
+- The gateway still answers "not found" instead of guessing: these runs are wrong, never
+  wrongly verified.
+
+## Next (M2.3)
+
+1. **Retry feedback from the index.**
+   - Tell the planner how many events each filter matches on its own.
+   - Tell it which fields the value does occur in. For example: "`process.name` = X matches 0
+     events; X occurs in `user.name` (1 event)".
+   - This is deterministic, cheap (the index already has the postings), and independent of
+     the model. The feedback so far only restated the prompt's rules.
+2. **Prompt-local citation ids.**
+   - Number the lines shown 1…n in prompt order and map citations back through that list, so a
+     line's position and its id are the same number.
+   - Stuff mode is unchanged by this (its lines are already shown in event order from 1).
