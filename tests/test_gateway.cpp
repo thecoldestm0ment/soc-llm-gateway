@@ -26,10 +26,9 @@ std::string query_a() {
         .dump();
 }
 
-// A reasoner reply citing these events (written as the ids the prompt shows them with).
-std::string answer(const std::string& text, Ids events) {
-    for (auto& id : events) id += kIdBase;
-    return json{{"answer", text}, {"evidence", events}, {"not_found", false}}.dump();
+// A reasoner reply citing these lines of the prompt ([E#n], n from 1 in prompt order).
+std::string answer(const std::string& text, Ids lines) {
+    return json{{"answer", text}, {"evidence", lines}, {"not_found", false}}.dump();
 }
 
 const std::string kNoMatch = R"({"filters":[{"field":"process.pid","op":"eq","values":["9999"]}],"answer_field":null,"limit":5})";
@@ -39,11 +38,11 @@ const char* kQuestion = "What is the SHA256 of cmd.exe started at 2019-03-12 11:
 
 TEST_CASE("retrieve_happy_path_verifies_target") {
     auto idx = index_of(fx::doc_lines());
-    fx::FakeLlm llm({query_a(), answer(fx::SHA256_A, {0})});
+    fx::FakeLlm llm({query_a(), answer(fx::SHA256_A, {1})});
     auto r = ask(llm, idx, kQuestion, Mode::retrieve);
     CHECK(llm.requests.size() == 2);
     CHECK(llm.requests[0].json_schema == query_json_schema());
-    CHECK(llm.requests[1].json_schema == answer_json_schema());
+    CHECK(llm.requests[1].json_schema == answer_json_schema(1));  // one line shown: cite 1 only
     REQUIRE(r.query);
     CHECK(r.retrieved.ids == Ids{0});
     CHECK(r.context_included == 1);
@@ -56,13 +55,13 @@ TEST_CASE("retrieve_happy_path_verifies_target") {
     CHECK(user.find("[E#1] ") != std::string::npos);  // event 0, shown from 1
     CHECK(user.find("[E#0] ") == std::string::npos);
     CHECK(user.find("[E#2] ") == std::string::npos);
-    CHECK(r.answer.evidence == Ids{0});  // the cited 1 is read back as event 0
+    CHECK(r.answer.evidence == Ids{0});  // line 1 of the prompt is event 0
 }
 
 TEST_CASE("invalid_query_is_retried_once") {
     auto idx = index_of(fx::doc_lines());
     const std::string bad = R"({"filters":[{"field":"process.foo","op":"eq","values":["1"]}],"limit":5})";
-    fx::FakeLlm llm({bad, query_a(), answer(fx::SHA256_A, {0})});
+    fx::FakeLlm llm({bad, query_a(), answer(fx::SHA256_A, {1})});
     auto r = ask(llm, idx, kQuestion, Mode::retrieve);
     CHECK(r.timings.plan_calls == 2);
     CHECK(r.verification.verdict == AnswerVerdict::verified);
@@ -98,13 +97,19 @@ TEST_CASE("zero_results_retry_once_then_skip_reasoner") {
     CHECK(retry[retry.size() - 2].role == "assistant");
     CHECK(retry[retry.size() - 2].content == kNoMatch);
     CHECK(retry.back().content.find("matched no events") != std::string::npos);
-    CHECK(retry.back().content.find("user.name") != std::string::npos);
-    CHECK(to_json(r, idx)["zero_result_retry"] == true);
+    CHECK(retry.back().content.find("process.pid eq \"9999\": 0 events.") != std::string::npos);
+    CHECK(retry.back().content == r.retry_feedback);
+    REQUIRE(r.first_query);
+    CHECK(r.first_query->filters.at(0).values == std::vector<std::string>{"9999"});
+    auto j = to_json(r, idx);
+    CHECK(j["zero_result_retry"] == true);
+    CHECK(j["first_query"]["filters"][0]["values"][0] == "9999");
+    CHECK(j["retry_feedback"] == r.retry_feedback);
 }
 
 TEST_CASE("zero_results_retry_can_find_the_event") {
     auto idx = index_of(fx::doc_lines());
-    fx::FakeLlm llm({kNoMatch, query_a(), answer(fx::SHA256_A, {0})});
+    fx::FakeLlm llm({kNoMatch, query_a(), answer(fx::SHA256_A, {1})});
     auto r = ask(llm, idx, kQuestion, Mode::retrieve);
     CHECK(r.zero_result_retry);
     CHECK(r.timings.plan_calls == 2);
@@ -127,9 +132,27 @@ TEST_CASE("invalid_zero_result_retry_keeps_the_first_query") {
     CHECK_FALSE(r.reasoner_called);
 }
 
+TEST_CASE("retry_feedback_names_the_field_that_holds_the_value") {
+    // M2.2: the planner put a user name in process.name; the index knows it is a user.name
+    auto idx = index_of(fx::doc_lines());
+    const std::string wrong = R"({"filters":[{"field":"process.name","op":"eq","values":["IEWIN7\\IEUser"]},)"
+                              R"({"field":"event.code","op":"eq","values":["3"]}],"answer_field":"destination.ip","limit":5})";
+    const std::string fixed = R"({"filters":[{"field":"user.name","op":"eq","values":["IEWIN7\\IEUser"]},)"
+                              R"({"field":"event.code","op":"eq","values":["3"]}],"answer_field":"destination.ip","limit":5})";
+    fx::FakeLlm llm({wrong, fixed, answer("192.168.1.1", {1})});
+    auto r = ask(llm, idx, "Which IP did IEWIN7\\IEUser connect to?", Mode::retrieve);
+    const std::string& fb = r.retry_feedback;
+    CHECK(fb.find("process.name eq \"IEWIN7\\\\IEUser\": 0 events.") != std::string::npos);
+    CHECK(fb.find("occurs in user.name (3 events)") != std::string::npos);
+    CHECK(fb.find("event.code eq \"3\": 1 event.") != std::string::npos);
+    CHECK(fb.find("combined with AND") != std::string::npos);
+    CHECK(r.retrieved.ids == Ids{3});
+    CHECK(r.verification.verdict == AnswerVerdict::verified);
+}
+
 TEST_CASE("first_query_with_events_is_not_retried") {
     auto idx = index_of(fx::doc_lines());
-    fx::FakeLlm llm({query_a(), answer(fx::SHA256_A, {0})});
+    fx::FakeLlm llm({query_a(), answer(fx::SHA256_A, {1})});
     auto r = ask(llm, idx, kQuestion, Mode::retrieve);
     CHECK_FALSE(r.zero_result_retry);
     CHECK(r.timings.plan_calls == 1);
@@ -146,7 +169,7 @@ TEST_CASE("citing_display_id_zero_is_malformed") {
 
 TEST_CASE("swapped_answer_is_rejected") {
     auto idx = index_of(fx::doc_lines());
-    fx::FakeLlm llm({query_a(), answer(fx::SHA256_B, {0})});
+    fx::FakeLlm llm({query_a(), answer(fx::SHA256_B, {1})});
     auto r = ask(llm, idx, kQuestion, Mode::retrieve);
     CHECK(r.verification.verdict == AnswerVerdict::rejected);
     CHECK(r.verification.items.at(0).verdict == ItemVerdict::swapped);
@@ -159,7 +182,7 @@ TEST_CASE("injected_value_is_rejected") {
     auto idx = index_of(lines);
     const std::string by_pid = R"({"filters":[{"field":"process.pid","op":"eq","values":["4242"]}],)"
                                R"("answer_field":"process.hash.sha256","limit":20})";
-    fx::FakeLlm llm({by_pid, answer(std::string(64, 'f'), {4})});
+    fx::FakeLlm llm({by_pid, answer(std::string(64, 'f'), {3})});  // the third line shown: event 4
     auto r = ask(llm, idx, "SHA256 of pid 4242?", Mode::retrieve);
     CHECK(r.retrieved.total == 3);
     CHECK(r.verification_mode == "cited");  // three events match: no single target
@@ -171,14 +194,14 @@ TEST_CASE("cited_mode_when_answer_field_is_not_an_ioc") {
     auto idx = index_of(fx::doc_lines());
     const std::string q = R"({"filters":[{"field":"event.code","op":"eq","values":["3"]}],)"
                           R"("answer_field":"destination.ip","limit":20})";
-    fx::FakeLlm llm({q, answer("192.168.1.1", {3})});
+    fx::FakeLlm llm({q, answer("192.168.1.1", {1})});
     auto r = ask(llm, idx, "Which IP did powershell connect to?", Mode::retrieve);
     CHECK(r.verification_mode == "target");  // one event matched and destination.ip is an IOC field
     CHECK(r.verification.verdict == AnswerVerdict::verified);
 
     const std::string q2 = R"({"filters":[{"field":"event.code","op":"eq","values":["1"]}],)"
                            R"("answer_field":"user.name","limit":20})";
-    fx::FakeLlm llm2({q2, answer("IEWIN7\\IEUser", {0, 2})});
+    fx::FakeLlm llm2({q2, answer("IEWIN7\\IEUser", {1, 2})});  // events 0 and 2
     auto r2 = ask(llm2, idx, "Which user started processes?", Mode::retrieve);
     CHECK(r2.verification_mode == "cited");
     CHECK(r2.verification.verdict == AnswerVerdict::no_ioc);
@@ -186,11 +209,12 @@ TEST_CASE("cited_mode_when_answer_field_is_not_an_ioc") {
 
 TEST_CASE("stuff_mode_sends_all_lines") {
     auto idx = index_of(fx::doc_lines());
-    fx::FakeLlm llm({answer(fx::SHA256_A, {0})});
+    fx::FakeLlm llm({answer(fx::SHA256_A, {1})});
     auto r = ask(llm, idx, kQuestion, Mode::stuff);
     CHECK(llm.requests.size() == 1);
     const auto& user = llm.requests[0].messages.at(1).content;
     for (int i = 1; i <= 4; ++i) CHECK(user.find("[E#" + std::to_string(i) + "] ") != std::string::npos);
+    CHECK(llm.requests[0].json_schema == answer_json_schema(4));
     CHECK(r.context_included == 4);
     CHECK(r.verification_mode == "cited");
     CHECK(r.verification.verdict == AnswerVerdict::verified);
@@ -199,7 +223,7 @@ TEST_CASE("stuff_mode_sends_all_lines") {
 
 TEST_CASE("planner_gets_the_log_timestamp_format") {
     auto idx = index_of(fx::doc_lines());
-    fx::FakeLlm llm({query_a(), answer(fx::SHA256_A, {0})});
+    fx::FakeLlm llm({query_a(), answer(fx::SHA256_A, {1})});
     ask(llm, idx, kQuestion, Mode::retrieve);
     CHECK(llm.requests[0].messages[0].content.find("for example 2019-03-12T11:00:00.200Z") != std::string::npos);
 }
@@ -233,15 +257,33 @@ TEST_CASE("out_of_range_evidence_is_malformed") {
     CHECK(r.verification.verdict == AnswerVerdict::malformed);
 }
 
-TEST_CASE("target_mode_checks_citations") {
+TEST_CASE("out_of_range_local_id_is_malformed") {
+    // one line shown: [E#2] names nothing (the schema's maximum rules it out on the server)
     auto idx = index_of(fx::doc_lines());
-    fx::FakeLlm llm({query_a(), answer(fx::SHA256_A, {3})});  // right value, but cites an event not shown
+    fx::FakeLlm llm({query_a(), answer(fx::SHA256_A, {2})});
     auto r = ask(llm, idx, kQuestion, Mode::retrieve);
+    CHECK_FALSE(r.answer.parsed);
+    CHECK(r.verification.verdict == AnswerVerdict::malformed);
+    CHECK(to_json(r, idx)["citations"].empty());
+}
+
+TEST_CASE("citing_position_maps_to_the_shown_event") {
+    // M2.2: an 8B model cited "1" for the only line shown whatever its event id; with local
+    // numbers, position 1 is that event
+    auto idx = index_of(fx::doc_lines());
+    const std::string q = R"({"filters":[{"field":"process.pid","op":"eq","values":["5000"]},)"
+                          R"({"field":"event.code","op":"eq","values":["1"]}],"answer_field":"process.hash.sha256","limit":5})";
+    fx::FakeLlm llm({q, answer(fx::SHA256_B, {1})});
+    auto r = ask(llm, idx, "SHA256 of the powershell process 5000?", Mode::retrieve);
+    REQUIRE(r.shown == Ids{2});
+    CHECK(r.answer.evidence == Ids{2});
     CHECK(r.verification_mode == "target");
-    CHECK(r.verification.verdict == AnswerVerdict::rejected);
-    CHECK(r.verification.bad_citations == Ids{3});
+    CHECK(r.verification.verdict == AnswerVerdict::verified);
+    const auto& user = llm.requests[1].messages.at(1).content;
+    CHECK(user.find("[E#1] " + fx::line_proc_b()) != std::string::npos);
     auto j = to_json(r, idx);
-    CHECK(j["citations"].empty());  // event 3 was not shown, so it is not offered as evidence
+    CHECK(j["citations"][0]["id"] == 2);
+    CHECK(j["citations"][0]["ref"] == 1);
 }
 
 TEST_CASE("plan_failure_is_reported") {
@@ -271,7 +313,7 @@ TEST_CASE("reason_failure_keeps_the_finished_stages") {
 
 TEST_CASE("to_json_has_verdicts_and_timings") {
     auto idx = index_of(fx::doc_lines());
-    fx::FakeLlm llm({query_a(), answer(fx::SHA256_A, {0})});
+    fx::FakeLlm llm({query_a(), answer(fx::SHA256_A, {1})});
     auto j = to_json(ask(llm, idx, kQuestion, Mode::retrieve), idx);
     CHECK(j["mode"] == "retrieve");
     CHECK(j["verdict"] == "verified");

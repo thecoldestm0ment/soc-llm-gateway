@@ -59,12 +59,21 @@ caveats and the fixes these results point to: [docs/m2_results.md](docs/m2_resul
   the question asks for one value. Gemma, and Llama on S8, now set it every time, so answering
   straight from the found event is 100% right there.
 
-Next (M2.3):
-- retry feedback computed from the index: per-filter match counts, and the fields a value
-  does occur in;
-- citation ids local to the prompt (1…n in prompt order).
+**M2.3 (M3 Task 1, code done; the GPU check runs with the rest of M3):**
+- **Retry feedback from the index.** After a query that finds nothing, the planner is told how
+  many events each condition matches on its own, and in which fields a value that matched
+  nothing does occur. For example: `process.name eq "svc-x": 0 events. "svc-x" occurs in
+  user.name (1 event).` It is told to move such a value, never to drop a condition the question
+  states: when the log lacks the value, "nothing matches" is the right answer. Both queries and
+  the feedback are recorded.
+- **Citation numbers local to the prompt.** The lines shown are numbered `[E#1]`…`[E#n]` in
+  prompt order, and cited numbers map back through that list. A line's position and its number
+  are now the same. The answer schema bounds the numbers (1…n) and their count, after a 0.5B
+  model looped on `1, 1, 1, …` until the token limit.
+- Checked on a local llama-server (Qwen 2.5 0.5B, CPU) with a made-up log: the schema is
+  accepted, citations map back, and the retry path runs end to end.
 
-All tests pass: 120 C++ test cases under ASan+UBSan and 10 Python tests.
+All tests pass: 123 C++ test cases under ASan+UBSan and 10 Python tests.
 
 Fixes after an external review (M2.1):
 - **Field boundaries.** Sysmon events are indexed from their fields with explicit boundaries

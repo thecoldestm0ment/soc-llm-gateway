@@ -56,9 +56,9 @@ TEST_CASE("reasoner_tags_lines_with_ids") {
     CHECK(c.included == 2);
     CHECK(c.offered == 2);
     const std::string& u = c.messages.at(1).content;
-    // events 2 and 0, shown as 3 and 1
-    const auto e2 = u.find("[E#3] " + fx::line_proc_b());
-    const auto e0 = u.find("[E#1] " + fx::line_proc_a());
+    // events 2 and 0, numbered by their place in the prompt
+    const auto e2 = u.find("[E#1] " + fx::line_proc_b());
+    const auto e0 = u.find("[E#2] " + fx::line_proc_a());
     CHECK(e2 != std::string::npos);
     CHECK(e0 != std::string::npos);
     CHECK(e2 < e0);  // order of ids kept
@@ -96,32 +96,63 @@ TEST_CASE("stuff_includes_every_line") {
     CHECK(c.messages[1].content.find("[E#0] ") == std::string::npos);
 }
 
-TEST_CASE("parse_answer_valid_and_invalid") {
-    auto a = parse_answer(R"({"answer":"x","evidence":[2,0],"not_found":false})");
+TEST_CASE("parse_answer_maps_line_numbers_to_events") {
+    const std::vector<uint32_t> shown{7, 3, 9};  // the events in prompt order
+    auto a = parse_answer(R"({"answer":"x","evidence":[2,1],"not_found":false})", shown);
     CHECK(a.parsed);
     CHECK(a.text == "x");
-    CHECK(a.evidence == std::vector<uint32_t>{2, 0});
+    CHECK(a.evidence == std::vector<uint32_t>{3, 7});
     CHECK_FALSE(a.not_found);
+    CHECK(parse_answer(R"({"answer":"x","evidence":[],"not_found":true})", shown).parsed);
 
-    auto b = parse_answer("just a sentence");
+    auto b = parse_answer("just a sentence", shown);
     CHECK_FALSE(b.parsed);
     CHECK(b.text == "just a sentence");
     CHECK(b.evidence.empty());
 
-    CHECK_FALSE(parse_answer(R"({"answer":"x","evidence":[-1],"not_found":false})").parsed);
-    CHECK_FALSE(parse_answer(R"({"answer":"x","evidence":[4294967296],"not_found":false})").parsed);  // no wrap to 0
-    CHECK_FALSE(parse_answer(R"({"answer":"x","evidence":[1.5],"not_found":false})").parsed);
-    CHECK(parse_answer(R"({"answer":"x","evidence":[4294967295],"not_found":false})").evidence ==
-          std::vector<uint32_t>{4294967295u});
-    CHECK(answer_json_schema()["required"].size() == 3);
+    // numbers naming no line shown make the reply malformed
+    for (const char* bad : {"0", "4", "-1", "1.5", "4294967297", "18446744073709551615"})
+        CHECK_FALSE(parse_answer(std::string(R"({"answer":"x","evidence":[)") + bad + R"(],"not_found":false})", shown).parsed);
+    CHECK_FALSE(parse_answer(R"({"answer":"x","evidence":[1],"not_found":false})", std::vector<uint32_t>{}).parsed);
 }
 
-TEST_CASE("parse_answer_reads_display_ids_back") {
-    // the prompt shows event i as [E#i+1]
-    CHECK(parse_answer(R"({"answer":"x","evidence":[1,3],"not_found":false})", kIdBase).evidence ==
-          std::vector<uint32_t>{0, 2});
-    CHECK_FALSE(parse_answer(R"({"answer":"x","evidence":[0],"not_found":false})", kIdBase).parsed);
-    CHECK(parse_answer(R"({"answer":"x","evidence":[4294967295],"not_found":false})", kIdBase).evidence ==
-          std::vector<uint32_t>{4294967294u});
-    CHECK(answer_json_schema()["properties"]["evidence"]["items"]["minimum"] == kIdBase);
+TEST_CASE("answer_schema_bounds_line_numbers") {
+    const auto s = answer_json_schema(3);
+    CHECK(s["required"].size() == 3);
+    CHECK(s["additionalProperties"] == false);
+    CHECK(s["properties"]["evidence"]["items"]["minimum"] == 1);
+    CHECK(s["properties"]["evidence"]["items"]["maximum"] == 3);
+    CHECK(s["properties"]["evidence"]["maxItems"] == 3);  // no endless "1, 1, 1, ..."
+    CHECK(answer_json_schema(5000)["properties"]["evidence"]["maxItems"] == kMaxLimit);
+    const auto none = answer_json_schema(0);
+    CHECK(none["properties"]["evidence"]["maxItems"] == 0);
+    CHECK_FALSE(none["properties"]["evidence"].contains("items"));
+}
+
+TEST_CASE("zero_result_feedback_counts_each_condition") {
+    Query q;
+    q.filters = {{"process.name", Op::eq, {"alice"}}, {"event.action", Op::eq, {"accepted_publickey"}},
+                 {"source.ip", Op::in, {"*", "10.0.0.9"}}};
+    q.time = TimeRange{"2019-03-12 11:00:00", "2019-03-12 11:05:00"};
+    QueryCheck c;
+    c.filters = {FilterCheck{0, {{"alice", {ValueSite{"user.name", "Alice", 2}}}}},
+                 FilterCheck{214, {}},
+                 FilterCheck{0, {{"*", {}}, {"10.0.0.9", {}}}}};
+    c.time_matches = 30;
+    const std::string s = zero_result_feedback(q, c);
+    CHECK(s.find("- process.name eq \"alice\": 0 events. \"alice\" occurs as \"Alice\" in user.name (2 events).") != std::string::npos);
+    CHECK(s.find("- event.action eq \"accepted_publickey\": 214 events.\n") != std::string::npos);
+    CHECK(s.find("- source.ip in [\"*\", \"10.0.0.9\"]: 0 events. \"*\" is not the whole value of any field in this log.") != std::string::npos);
+    CHECK(s.find("- time from \"2019-03-12 11:00:00\" to \"2019-03-12 11:05:00\": 30 events.") != std::string::npos);
+    CHECK(s.find("combined with AND") != std::string::npos);
+    CHECK(s.find("move it to that field") != std::string::npos);
+    CHECK(s.find("Do not drop a condition the question states") != std::string::npos);
+    CHECK(s.find("remove") == std::string::npos);
+    CHECK(s.ends_with("Reply with a corrected query (JSON only)."));
+
+    // every condition matches something: the conditions describe different events
+    QueryCheck all{{FilterCheck{1, {}}, FilterCheck{214, {}}, FilterCheck{5, {}}}, 30};
+    const std::string t = zero_result_feedback(q, all);
+    CHECK(t.find("no event matches all of them together") != std::string::npos);
+    CHECK(t.find("combined with AND") == std::string::npos);
 }

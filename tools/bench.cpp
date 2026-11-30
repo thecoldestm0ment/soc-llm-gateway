@@ -93,6 +93,7 @@ nlohmann::json bench_record(const BenchTask& t, const AskResult& r, const Index&
         {"answer", r.answer.text}, {"evidence", r.answer.evidence}, {"not_found", r.answer.not_found},
         {"parsed", r.answer.parsed}, {"truncated", r.answer_truncated},
         {"query", j["query"]}, {"query_error", r.query_error}, {"zero_result_retry", r.zero_result_retry},
+        {"first_query", j["first_query"]}, {"retry_feedback", r.retry_feedback},
         {"retrieved_total", r.retrieved.total}, {"context_included", r.context_included},
         {"gold_retrieved", planned ? nlohmann::json(contains(r.retrieved.ids, t.gold_line)) : nlohmann::json(nullptr)},
         {"gold_shown", contains(r.shown, t.gold_line)},
@@ -127,6 +128,8 @@ nlohmann::json reverify_record(const BenchTask& t, const nlohmann::json& old) {
     AskResult r;
     r.mode = *mode;
     r.zero_result_retry = old.value("zero_result_retry", false);  // the record's query is the final one
+    r.retry_feedback = old.value("retry_feedback", std::string());
+    if (old.contains("first_query") && !old["first_query"].is_null()) r.first_query = parse_query(old["first_query"]);
     if (*mode == Mode::stuff) {
         r.retrieved.ids.resize(idx.size());
         for (uint32_t i = 0; i < idx.size(); ++i) r.retrieved.ids[i] = i;

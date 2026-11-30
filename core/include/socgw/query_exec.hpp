@@ -2,6 +2,10 @@
 
 #include <cstddef>
 #include <cstdint>
+#include <optional>
+#include <string>
+#include <string_view>
+#include <utility>
 #include <vector>
 
 #include "socgw/index.hpp"
@@ -20,5 +24,33 @@ struct QueryResult {
 // compared as strings, both ends included, so from/to must use the log's own format
 // (ISO 8601 with "Z" for Sysmon SystemTime).
 QueryResult run_query(const Index& idx, const Query& q);
+
+// Why a query found nothing, for the planner's retry (M2.2: an 8B planner put user names in
+// process.name, and a retry that only restated the prompt's rules fixed none of 192 such queries).
+
+// A query field that holds a value as its whole value, ignoring case.
+struct ValueSite {
+    std::string field;    // one of query_fields()
+    std::string spelled;  // the value as the log writes it (first event found)
+    size_t events = 0;    // events whose field equals the value
+};
+
+// The query fields holding `value` as a whole field value (ignoring case), most events first,
+// at most `max_sites`. Scans every event: meant for the retry path, not for every query.
+std::vector<ValueSite> find_value_sites(const Index& idx, std::string_view value, size_t max_sites = 3);
+
+struct FilterCheck {
+    size_t matches = 0;  // events this filter matches on its own
+    // When the filter matches nothing: each of its values with the fields that do hold it.
+    std::vector<std::pair<std::string, std::vector<ValueSite>>> missing;
+};
+
+struct QueryCheck {
+    std::vector<FilterCheck> filters;    // one per Query::filters, same order
+    std::optional<size_t> time_matches;  // events in the time range alone, if the query has one
+};
+
+// Each filter, and the time range, run on its own.
+QueryCheck check_filters(const Index& idx, const Query& q);
 
 }  // namespace socgw

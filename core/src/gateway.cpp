@@ -37,18 +37,12 @@ ChatResult call(Llm& llm, std::vector<ChatMessage> messages, const nlohmann::jso
 // Throws LlmError (the caller records it).
 void reason(Llm& llm, AskResult& r, const Context& ctx, std::chrono::milliseconds timeout, int max_tokens) {
     r.reasoner_called = true;
-    auto c = call(llm, ctx.messages, answer_json_schema(), max_tokens, timeout);
+    auto c = call(llm, ctx.messages, answer_json_schema(ctx.included), max_tokens, timeout);
     r.timings.reason_ms += c.wall_ms;
     r.timings.reason_prompt_tokens += c.prompt_tokens;
     r.answer_truncated = c.finish_reason == "length";
-    r.answer = parse_answer(c.content, kIdBase);
+    r.answer = parse_answer(c.content, r.shown);
 }
-
-const char* kZeroFeedback =
-    "That query matched no events in this log. Check that each value is in the field it belongs to "
-    "(a user name goes in user.name, a program path in process.executable, a program name such as sshd "
-    "in process.name) and that every value is copied exactly from the question. Reply with a corrected "
-    "query (JSON only).";
 
 // An @timestamp of the log, so the planner writes time ranges in the log's own format.
 std::string_view timestamp_example(const Index& idx) {
@@ -159,8 +153,12 @@ AskResult ask(Llm& llm, const Index& idx, std::string_view question, Mode mode, 
     r.timings.query_ms = ms_since(t_q);
     if (r.retrieved.ids.empty()) {
         r.zero_result_retry = true;
+        r.first_query = r.query;
+        t_q = Clock::now();
+        r.retry_feedback = zero_result_feedback(*r.query, check_filters(idx, *r.query));
+        r.timings.query_ms += ms_since(t_q);
         messages.push_back({"assistant", last_reply});
-        messages.push_back({"user", kZeroFeedback});
+        messages.push_back({"user", r.retry_feedback});
         try {
             auto c = plan_call();
             std::string second_error;
@@ -206,12 +204,14 @@ nlohmann::json to_json(const AskResult& r, const Index& idx) {
                          {"source_events", i.source_events},
                          {"line_distance", i.line_distance}});
     }
-    // only cited events the model was shown; the others are in verification.bad_citations
+    // only cited events the model was shown (the others, possible in re-verified old records,
+    // are in verification.bad_citations); "ref" is the [E#n] number the prompt showed
     nlohmann::json citations = nlohmann::json::array();
     for (uint32_t id : r.answer.evidence) {
-        if (id >= idx.size() || !contains(r.shown, id)) continue;
+        const auto at = std::find(r.shown.begin(), r.shown.end(), id);
+        if (id >= idx.size() || at == r.shown.end()) continue;
         const Event& e = idx.event(id);
-        citations.push_back({{"id", e.id}, {"line_no", e.line_no}, {"raw", e.raw}});
+        citations.push_back({{"id", e.id}, {"ref", (at - r.shown.begin()) + 1}, {"line_no", e.line_no}, {"raw", e.raw}});
     }
     nlohmann::json error = nullptr;
     if (r.error)
@@ -228,6 +228,8 @@ nlohmann::json to_json(const AskResult& r, const Index& idx) {
         {"query", r.query ? to_json(*r.query) : nlohmann::json(nullptr)},
         {"query_error", r.query_error},
         {"zero_result_retry", r.zero_result_retry},
+        {"first_query", r.first_query ? to_json(*r.first_query) : nlohmann::json(nullptr)},
+        {"retry_feedback", r.retry_feedback},
         {"retrieved", {{"ids", r.retrieved.ids}, {"total", r.retrieved.total}}},
         {"context_included", r.context_included},
         {"reasoner_called", r.reasoner_called},

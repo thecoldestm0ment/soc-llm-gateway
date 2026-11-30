@@ -83,4 +83,70 @@ QueryResult run_query(const Index& idx, const Query& q) {
     return out;
 }
 
+namespace {
+
+bool iequals(std::string_view a, std::string_view b) {
+    if (a.size() != b.size()) return false;
+    for (size_t i = 0; i < a.size(); ++i)
+        if (std::tolower(static_cast<unsigned char>(a[i])) != std::tolower(static_cast<unsigned char>(b[i])))
+            return false;
+    return true;
+}
+
+bool is_query_field(std::string_view field) {
+    const auto& f = query_fields();
+    return std::find(f.begin(), f.end(), field) != f.end();
+}
+
+size_t count_alone(const Index& idx, Query q) {
+    q.limit = 1;  // only the total is needed
+    return run_query(idx, q).total;
+}
+
+}  // namespace
+
+std::vector<ValueSite> find_value_sites(const Index& idx, std::string_view value, size_t max_sites) {
+    std::vector<ValueSite> sites;
+    if (value.empty()) return sites;
+    std::vector<size_t> in_this_event;  // indexes into `sites` already counted for the event
+    for (const Event& e : idx.events()) {
+        in_this_event.clear();
+        for (const auto& [field, v] : e.fields) {
+            if (!iequals(v, value) || !is_query_field(field)) continue;
+            auto it = std::find_if(sites.begin(), sites.end(), [&](const ValueSite& s) { return s.field == field; });
+            if (it == sites.end()) {
+                sites.push_back({field, v, 0});
+                it = sites.end() - 1;
+            }
+            const auto at = static_cast<size_t>(it - sites.begin());
+            if (std::find(in_this_event.begin(), in_this_event.end(), at) != in_this_event.end()) continue;
+            in_this_event.push_back(at);
+            ++it->events;
+        }
+    }
+    std::stable_sort(sites.begin(), sites.end(),
+                     [](const ValueSite& a, const ValueSite& b) { return a.events > b.events; });
+    if (sites.size() > max_sites) sites.resize(max_sites);
+    return sites;
+}
+
+QueryCheck check_filters(const Index& idx, const Query& q) {
+    QueryCheck c;
+    for (const auto& f : q.filters) {
+        Query alone;
+        alone.filters = {f};
+        FilterCheck fc;
+        fc.matches = count_alone(idx, alone);
+        if (fc.matches == 0)  // a filter that matches something is not why the result is empty
+            for (const auto& v : f.values) fc.missing.emplace_back(v, find_value_sites(idx, v));
+        c.filters.push_back(std::move(fc));
+    }
+    if (q.time) {
+        Query alone;
+        alone.time = q.time;
+        c.time_matches = count_alone(idx, alone);
+    }
+    return c;
+}
+
 }  // namespace socgw

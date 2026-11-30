@@ -40,15 +40,14 @@ std::string query_target_a() {
         .dump();
 }
 
-// A reply citing these events (as the 1-based ids the prompt shows).
+// A reply citing these lines of the prompt ([E#n], n from 1 in prompt order).
 std::string answer(const std::string& text, std::vector<uint32_t> ev) {
-    for (auto& id : ev) id += kIdBase;
     return json{{"answer", text}, {"evidence", ev}, {"not_found", false}}.dump();
 }
 }  // namespace
 
 TEST_CASE("bench_task_records_gold_recall") {
-    fx::FakeLlm llm({query_pid("4242"), answer(fx::SHA256_A, {0})});
+    fx::FakeLlm llm({query_pid("4242"), answer(fx::SHA256_A, {1})});
     auto r = run_bench_task(llm, task_a(), Mode::retrieve, "f16", AskOptions{});
     CHECK(r["error"].is_null());
     CHECK(r["mode"] == "retrieve");
@@ -61,14 +60,14 @@ TEST_CASE("bench_task_records_gold_recall") {
     CHECK(r["unparsed_lines"] == 0);
     CHECK(r["lookup_answer"].is_null());  // two events matched: no single-event lookup
 
-    fx::FakeLlm miss({query_pid("5000"), answer(fx::SHA256_B, {2})});
+    fx::FakeLlm miss({query_pid("5000"), answer(fx::SHA256_B, {1})});
     auto m = run_bench_task(miss, task_a(), Mode::retrieve, "f16", AskOptions{});
     CHECK(m["gold_retrieved"] == false);
     CHECK(m["gold_shown"] == false);
 }
 
 TEST_CASE("lookup_answer_without_the_second_call") {
-    fx::FakeLlm llm({query_target_a(), answer(fx::SHA256_B, {0})});  // the reasoner gets it wrong
+    fx::FakeLlm llm({query_target_a(), answer(fx::SHA256_B, {1})});  // the reasoner gets it wrong
     auto r = run_bench_task(llm, task_a(), Mode::retrieve, "f16", AskOptions{});
     CHECK(r["retrieved_total"] == 1);
     CHECK(r["lookup_answer"] == fx::lower(fx::SHA256_A));  // the field itself is right
@@ -102,7 +101,7 @@ TEST_CASE("reason_error_keeps_planner_results") {
 }
 
 TEST_CASE("bench_stuff_uses_all_lines") {
-    fx::FakeLlm llm({answer(fx::SHA256_A, {0})});
+    fx::FakeLlm llm({answer(fx::SHA256_A, {1})});
     auto r = run_bench_task(llm, task_a(), Mode::stuff, "f16", AskOptions{});
     CHECK(r["context_included"] == 4);
     CHECK(r["gold_shown"] == true);
@@ -115,7 +114,7 @@ TEST_CASE("exported_fields_are_used") {
     t.fields = {Fields{{"EventID", "1"}, {"ProcessId", "4242"}, {"Image", fx::CMD},
                        {"CommandLine", "cmd /c echo Hashes=SHA256=" + fake}}};
     t.gold_line = 0;
-    fx::FakeLlm llm({query_pid("4242", "process.hash.sha256"), answer(fake, {0})});
+    fx::FakeLlm llm({query_pid("4242", "process.hash.sha256"), answer(fake, {1})});
     auto r = run_bench_task(llm, t, Mode::retrieve, "f16", AskOptions{});
     CHECK(r["structured_lines"] == 1);
     CHECK(r["verdict"] == "rejected");  // the fake hash is not a field of the event
