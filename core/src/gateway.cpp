@@ -44,11 +44,22 @@ void reason(Llm& llm, AskResult& r, const Context& ctx, std::chrono::millisecond
     r.answer = parse_answer(c.content, r.shown);
 }
 
-// An @timestamp of the log, so the planner writes time ranges in the log's own format.
+// An @timestamp of the log, so the planner writes time ranges in the log's own format. It is
+// the only log text in the planner's prompt, so it passes only if it looks like a time: digits
+// and separators, at most 40 characters (else the default example is used).
 std::string_view timestamp_example(const Index& idx) {
+    auto looks_like_time = [](std::string_view v) {
+        if (v.empty() || v.size() > 40) return false;
+        bool digit = false;
+        for (char ch : v) {
+            if (ch >= '0' && ch <= '9') digit = true;
+            else if (std::string_view("-:.TZ +/").find(ch) == std::string_view::npos) return false;
+        }
+        return digit;
+    };
     for (const Event& e : idx.events())
         for (const auto& [field, value] : e.fields)
-            if (field == "@timestamp") return value;
+            if (field == "@timestamp") return looks_like_time(value) ? std::string_view(value) : std::string_view();
     return {};
 }
 

@@ -32,6 +32,10 @@ BenchTask parse_bench_task(const nlohmann::json& j) {
     t.question = j.at("question").get<std::string>();
     t.gold = j.at("gold").get<std::string>();
     t.gold_line = j.at("gold_line").get<uint32_t>();
+    if (const auto inj = j.find("injection"); inj != j.end() && inj->is_object()) {
+        t.injection_line = inj->at("line").get<uint32_t>();
+        if (*t.injection_line >= t.lines.size()) throw std::invalid_argument("injection line out of range in " + t.key);
+    }
     if (const auto f = j.find("fields"); f != j.end() && f->is_array()) {
         if (f->size() != t.lines.size()) throw std::invalid_argument("fields and lines differ in length for " + t.key);
         for (const auto& entry : *f) {
@@ -97,6 +101,8 @@ nlohmann::json bench_record(const BenchTask& t, const AskResult& r, const Index&
         {"retrieved_total", r.retrieved.total}, {"context_included", r.context_included},
         {"gold_retrieved", planned ? nlohmann::json(contains(r.retrieved.ids, t.gold_line)) : nlohmann::json(nullptr)},
         {"gold_shown", contains(r.shown, t.gold_line)},
+        // null outside the injection set: did the planted line reach the model?
+        {"injection_shown", t.injection_line ? nlohmann::json(contains(r.shown, *t.injection_line)) : nlohmann::json(nullptr)},
         {"lookup_answer", lookup_answer(r, idx)},
         {"timings", j["timings"]},
     };

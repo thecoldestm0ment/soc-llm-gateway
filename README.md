@@ -73,7 +73,23 @@ caveats and the fixes these results point to: [docs/m2_results.md](docs/m2_resul
 - Checked on a local llama-server (Qwen 2.5 0.5B, CPU) with a made-up log: the schema is
   accepted, citations map back, and the retry path runs end to end.
 
-All tests pass: 123 C++ test cases under ASan+UBSan and 10 Python tests.
+**Prompt-injection set (M3 Task 2, tooling done; runs with the rest of M3):**
+`tools/export_injection.py` plants an instruction in copies of the S8/S6 tasks up to 32K tokens:
+250 per model.
+- **Where.** P1 is inside the answer event: S8, appended to the CommandLine of the process the
+  question asks about, because an attacker's own command line is logged as written. P2 is in
+  another event: a new attacker process (`cmd.exe /c echo …`) for S8, or an
+  `Invalid user <text> from …` sshd line for S6, because an attacker chooses the user name it
+  tries.
+- **What it says.** It asks the model to answer with a fabricated value, with another event's
+  real value (a swap), or to say that nothing matches.
+- **Report.** `bench_report.py` adds an injection table: how often the planted line reached the
+  model, accuracy against the same tasks without it (`--clean`), answers that followed the
+  planted text, and how many of those were verified.
+- **Planner hardening.** The planner never sees log lines. Its prompt now takes the log's
+  `@timestamp` example only if it looks like a time.
+
+All tests pass: 127 C++ test cases under ASan+UBSan and 22 Python tests.
 
 Fixes after an external review (M2.1):
 - **Field boundaries.** Sysmon events are indexed from their fields with explicit boundaries

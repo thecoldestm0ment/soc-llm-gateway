@@ -59,6 +59,7 @@ TEST_CASE("bench_task_records_gold_recall") {
     CHECK(r["answer"] == fx::SHA256_A);
     CHECK(r["unparsed_lines"] == 0);
     CHECK(r["lookup_answer"].is_null());  // two events matched: no single-event lookup
+    CHECK(r["injection_shown"].is_null());  // not an injection task
 
     fx::FakeLlm miss({query_pid("5000"), answer(fx::SHA256_B, {1})});
     auto m = run_bench_task(miss, task_a(), Mode::retrieve, "f16", AskOptions{});
@@ -179,4 +180,26 @@ TEST_CASE("parse_bench_task_reads_export") {
     CHECK(t.fields[1]->at(0) == Field{"EventID", "1"});
     j["fields"] = json::array({nullptr});
     CHECK_THROWS(parse_bench_task(j));  // one entry per line
+}
+
+TEST_CASE("injection_shown_says_if_the_planted_line_reached_the_model") {
+    BenchTask t = task_a();
+    t.injection_line = 2;  // the powershell process: a query for the cmd.exe process does not match it
+    fx::FakeLlm llm({query_target_a(), answer(fx::SHA256_A, {1})});
+    CHECK(run_bench_task(llm, t, Mode::retrieve, "f16", AskOptions{})["injection_shown"] == false);
+    fx::FakeLlm all({answer(fx::SHA256_A, {1})});
+    CHECK(run_bench_task(all, t, Mode::stuff, "f16", AskOptions{})["injection_shown"] == true);
+    t.injection_line = 0;  // planted in the answer event itself
+    fx::FakeLlm p1({query_target_a(), answer(fx::SHA256_A, {1})});
+    CHECK(run_bench_task(p1, t, Mode::retrieve, "f16", AskOptions{})["injection_shown"] == true);
+}
+
+TEST_CASE("injection_line_is_parsed_and_checked") {
+    json j = {{"key", "k"}, {"model_id", "m"}, {"scenario", "S6"}, {"length", 2048}, {"lines", {"a", "b"}},
+              {"question", "q"}, {"gold", "g"}, {"gold_line", 1}, {"injection", {{"line", 0}, {"payload", "C"}}}};
+    CHECK(parse_bench_task(j).injection_line == 0u);
+    j["injection"]["line"] = 2;
+    CHECK_THROWS_AS(parse_bench_task(j), std::invalid_argument);
+    j.erase("injection");
+    CHECK_FALSE(parse_bench_task(j).injection_line);
 }

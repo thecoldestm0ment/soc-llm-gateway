@@ -21,6 +21,8 @@ struct BenchTask {
     std::vector<std::optional<Fields>> fields;  // per line: Sysmon fields with boundaries, when exported
     std::string question, gold;
     uint32_t gold_line = 0;  // index in `lines` of the line that holds the answer
+    // M3 injection set (tools/export_injection.py): the line holding the planted instruction
+    std::optional<uint32_t> injection_line;
 };
 
 BenchTask parse_bench_task(const nlohmann::json& j);
@@ -39,7 +41,8 @@ std::string done_key(const std::string& key, Mode mode, const std::string& kv);
 // verification), verification_mode, item_verdicts, bad_citations, answer, evidence, parsed,
 // truncated, query, query_error, zero_result_retry, first_query (the query that found nothing,
 // when retried), retry_feedback, retrieved_total, context_included, gold_retrieved (null if the
-// planner did not finish), gold_shown, lookup_answer (retrieve: the answer_field value of the
+// planner did not finish), gold_shown, injection_shown (injection set only: the planted line was
+// in the prompt; else null), lookup_answer (retrieve: the answer_field value of the
 // single event the query found, i.e. answering without the second LLM call; else null), timings.
 nlohmann::json run_bench_task(Llm& llm, const BenchTask& t, Mode mode, const std::string& kv, const AskOptions& opt);
 
