@@ -1,15 +1,45 @@
 #include "server_routes.hpp"
 
 #include <charconv>
+#include <fstream>
 #include <memory>
+#include <stdexcept>
 
 #include "metrics.hpp"
+#include "socgw/report.hpp"
+#include "socgw/sysmon_line.hpp"
 
 namespace socgw {
 
-extern const char* const kUiHtml;  // tools/ui/index.html, embedded at build time
+extern const char* const kUiHtml;      // tools/ui/index.html, embedded at build time
+extern const char* const kReportHtml;  // tools/ui/report.html
 
 namespace {
+
+// A time as the report form sends it back (parse_time reads both forms).
+std::string input_time(const LogTime& t) {
+    static constexpr const char* months[] = {"Jan", "Feb", "Mar", "Apr", "May", "Jun",
+                                             "Jul", "Aug", "Sep", "Oct", "Nov", "Dec"};
+    if (t.year != 0) return short_time(t);
+    return std::string(months[t.month - 1]) + " " + std::to_string(t.day) + short_time(t).substr(5);
+}
+
+// The first and last event time of the log ("" if no event has one).
+std::pair<std::string, std::string> time_span(const Index& idx) {
+    std::optional<LogTime> first, last;
+    for (uint32_t id = 0; id < idx.size(); ++id) {
+        const auto& t = idx.time(id);
+        if (!t) continue;
+        if (!first || compare(*t, *first) < 0) first = t;
+        if (!last || compare(*t, *last) > 0) last = t;
+    }
+    if (!first) return {"", ""};
+    return {input_time(*first), input_time(*last)};
+}
+
+std::string dump(const nlohmann::json& j) {  // log text may hold bytes that are not UTF-8
+    return j.dump(-1, ' ', false, nlohmann::json::error_handler_t::replace);
+}
 
 void error(httplib::Response& res, int status, const std::string& message) {
     res.status = status;
@@ -23,6 +53,38 @@ bool parse_int(const std::string& s, int& out) {
 }
 
 }  // namespace
+
+std::vector<Event> read_log(const std::string& path, size_t& from_fields) {
+    std::ifstream in(path);
+    if (!in) throw std::runtime_error("cannot read " + path);
+    const bool structured = path.ends_with(".jsonl");
+    std::vector<Event> events;
+    from_fields = 0;
+    std::string line;
+    for (uint32_t i = 0; std::getline(in, line); ++i) {
+        if (!line.empty() && line.back() == '\r') line.pop_back();
+        if (!structured) {
+            events.push_back(make_event(i, i, line));
+            continue;
+        }
+        try {
+            const auto j = nlohmann::json::parse(line);
+            std::string raw = j.at("raw").get<std::string>();
+            const auto f = j.find("fields");
+            if (f != j.end() && f->is_array()) {
+                Fields fs;
+                for (const auto& p : *f) fs.emplace_back(p.at(0).get<std::string>(), p.at(1).get<std::string>());
+                events.push_back(make_event_from_sysmon(i, i, std::move(raw), fs));
+                ++from_fields;
+            } else {
+                events.push_back(make_event(i, i, std::move(raw)));
+            }
+        } catch (const nlohmann::json::exception& e) {
+            throw std::runtime_error(path + " line " + std::to_string(i + 1) + ": " + e.what());
+        }
+    }
+    return events;
+}
 
 std::optional<ServerArgs> parse_server_args(int argc, const char* const* argv, std::string& err) {
     ServerArgs a;
@@ -64,9 +126,56 @@ void add_routes(httplib::Server& server, Llm& llm, const Index& idx, const AskOp
         res.set_content(metrics->render(idx.size()), "text/plain; version=0.0.4");
     });
 
-    server.Get("/health", [&](const httplib::Request&, httplib::Response& res) {
-        res.set_content(nlohmann::json{{"ok", true}, {"events", idx.size()}, {"llm", llm.healthy()}}.dump(),
+    const auto span = std::make_shared<std::pair<std::string, std::string>>(time_span(idx));  // indexed once
+    server.Get("/health", [&llm, &idx, span](const httplib::Request&, httplib::Response& res) {
+        res.set_content(nlohmann::json{{"ok", true}, {"events", idx.size()}, {"llm", llm.healthy()},
+                                       {"first", span->first}, {"last", span->second}}
+                            .dump(),
                         "application/json");
+    });
+
+    server.Get("/report", [](const httplib::Request&, httplib::Response& res) {
+        res.set_content(kReportHtml, "text/html; charset=utf-8");
+    });
+
+    // {"from", "to", "host"?, "user"?, "summary"? (default true)} -> {"report", "summary" | null}
+    server.Post("/report", [&llm, &idx, opt](const httplib::Request& req, httplib::Response& res) {
+        nlohmann::json body;
+        try {
+            body = nlohmann::json::parse(req.body);
+        } catch (const nlohmann::json::exception&) {
+            return error(res, 400, "the body must be JSON");
+        }
+        if (!body.is_object()) return error(res, 400, "the body must be a JSON object");
+        auto text = [&](const char* key, bool required, std::string& out) {
+            const auto it = body.find(key);
+            if (it == body.end() || it->is_null()) return !required;
+            if (!it->is_string() || (required && it->get<std::string>().empty())) return false;
+            out = it->get<std::string>();
+            return true;
+        };
+        ReportScope scope;
+        if (!text("from", true, scope.from) || !text("to", true, scope.to))
+            return error(res, 400, "\"from\" and \"to\" must be non-empty strings");
+        if (!text("host", false, scope.host) || !text("user", false, scope.user))
+            return error(res, 400, "\"host\" and \"user\" must be strings");
+        const auto s = body.find("summary");
+        if (s != body.end() && !s->is_boolean()) return error(res, 400, "\"summary\" must be true or false");
+        try {
+            const Report report = build_report(idx, scope);
+            nlohmann::json out = {{"report", to_json(report)}, {"summary", nullptr}};
+            if (s == body.end() || s->get<bool>()) {
+                SummaryOptions so;
+                so.max_context_chars = opt.max_context_chars;
+                so.timeout = opt.reason_timeout;
+                out["summary"] = to_json(summarize_report(llm, idx, report, so));
+            }
+            res.set_content(dump(out), "application/json");
+        } catch (const QueryError& e) {
+            error(res, 400, e.what());
+        } catch (const std::exception& e) {
+            error(res, 500, e.what());
+        }
     });
 
     // opt is copied: callers may pass a temporary, and the route outlives this call

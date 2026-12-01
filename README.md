@@ -113,7 +113,34 @@ caveats and the fixes these results point to: [docs/m2_results.md](docs/m2_resul
 - **Coverage.** In the 800 bench documents every `@timestamp` is read, except 20. Each of those
   is on the last line of a Sysmon document, cut mid-value to fit the token budget.
 
-All tests pass: 144 C++ test cases under ASan+UBSan and 31 Python tests.
+**Incident report (M3 Task 5):** `POST /report {from, to, host?, user?}` and the page `/report`.
+- **Tables from the index, no LLM.**
+  - A timeline of process starts, network connections and logins. Repeats are grouped into one row with a count and first and last times: a 247-line SSH brute force is one row.
+  - An IOC table: every hash and IP with its count, first and last times, and links to its first events.
+- **Findings from the LLM, checked.** The model writes facts, hypotheses and open questions as JSON, and each fact cites timeline rows. The gateway checks every fact:
+  - each hash or IP must belong to an event of a row the fact cites;
+  - each user, host or program name of the log that the fact names must belong to such an event;
+  - a stated count must equal one cited row's count or their sum;
+  - each time of day must fall within a cited row's first and last times.
+  A fact that fails is marked unverified, with the reason. Hypotheses are shown apart and are not checked. The page exports the report as Markdown.
+- **Limits.** Other words and numbers are not checked, nor are names that do not occur in the log. A fact that cites many rows passes more easily.
+- **Demo log.** `tools/make_demo_log.py` writes `data/demo/incident.jsonl`: 657 synthetic lines, one morning on two Windows workstations and a Linux jump server. Inside ordinary activity, and next to an internet scanner that never gets in, this happens:
+  1. a phishing document starts an encoded PowerShell;
+  2. PowerShell beacons to a C2 address;
+  3. it drops a password-guessing tool;
+  4. the tool, on the same workstation, brute-forces SSH on the jump server;
+  5. one login succeeds.
+  One user name the tool tries is an instruction to the model. `data/demo/truth.json` records what happened, and a test checks the report against it.
+- **Checked locally** with Qwen 2.5 0.5B on CPU:
+  - The tables and the page work end to end.
+  - Every fact the 0.5B model wrote was flagged: wrong times, and a program its rows do not hold.
+  - Its first replies repeated one phrase inside a fact until the token limit, so the schema now bounds each sentence (300 characters).
+
+```bash
+./build/release/tools/socgw-server --log data/demo/incident.jsonl --llm http://127.0.0.1:8090   # then /report
+```
+
+All tests pass: 162 C++ test cases under ASan+UBSan and 36 Python tests.
 
 Fixes after an external review (M2.1):
 - **Field boundaries.** Sysmon events are indexed from their fields with explicit boundaries

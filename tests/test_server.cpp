@@ -95,6 +95,75 @@ TEST_CASE("events_and_health") {
     REQUIRE(h);
     CHECK(json::parse(h->body)["events"] == 4);
     CHECK(json::parse(h->body)["llm"] == true);
+    // the log's time span, written so that the report form can send it back
+    CHECK(json::parse(h->body)["first"] == "2019-03-12 11:00:00");
+    CHECK(json::parse(h->body)["last"] == "2019-03-12 11:00:06");
+}
+
+namespace {
+httplib::Result post_report(const fx::HttpFake& srv, const json& body) {
+    httplib::Client c(srv.url());
+    return c.Post("/report", body.dump(), "application/json");
+}
+}  // namespace
+
+TEST_CASE("report_route_returns_tables_and_summary") {
+    auto idx = index_of(fx::doc_lines());  // two process creations, a DLL load, a connection
+    fx::FakeLlm llm({json{{"facts", {{{"text", "powershell.exe connected to 192.168.1.1."}, {"rows", {3}}, {"count", 1}}}},
+                          {"hypotheses", json::array()},
+                          {"unknowns", json::array()}}
+                         .dump()});
+    fx::HttpFake srv([&](httplib::Server& s) { add_routes(s, llm, idx, AskOptions{}); });
+    auto res = post_report(srv, {{"from", "2019-03-12"}, {"to", "2019-03-12"}});
+    REQUIRE(res);
+    REQUIRE(res->status == 200);
+    const auto j = json::parse(res->body);
+    CHECK(j["report"]["events_in_scope"] == 4);
+    REQUIRE(j["report"]["timeline"].size() == 3);
+    CHECK(j["report"]["timeline"][2]["kind"] == "network");
+    CHECK(j["summary"]["parsed"] == true);
+    CHECK(j["summary"]["facts"][0]["ok"] == true);
+
+    auto tables_only = post_report(srv, {{"from", "2019-03-12"}, {"to", "2019-03-12"}, {"summary", false}});
+    REQUIRE(tables_only);
+    CHECK(json::parse(tables_only->body)["summary"].is_null());
+    CHECK(llm.requests.size() == 1);
+}
+
+TEST_CASE("report_route_rejects_bad_input") {
+    auto idx = index_of(fx::doc_lines());
+    fx::FakeLlm llm;
+    fx::HttpFake srv([&](httplib::Server& s) { add_routes(s, llm, idx, AskOptions{}); });
+    for (const json& body : {json{{"from", "yesterday"}, {"to", "2019-03-12"}}, json{{"to", "2019-03-12"}},
+                             json{{"from", "2019-03-12"}, {"to", "2019-03-12"}, {"host", 7}}, json::array()}) {
+        auto res = post_report(srv, body);
+        REQUIRE(res);
+        CHECK(res->status == 400);
+        CHECK(json::parse(res->body).contains("error"));
+    }
+    CHECK(llm.requests.empty());
+    // an LLM failure keeps the tables: the summary carries the error
+    llm.fail = LlmError::Kind::connect;
+    auto down = post_report(srv, {{"from", "2019-03-12"}, {"to", "2019-03-12"}});
+    REQUIRE(down);
+    CHECK(down->status == 200);
+    const auto j = json::parse(down->body);
+    CHECK(j["report"]["timeline"].size() == 3);
+    CHECK_FALSE(j["summary"]["error"].get<std::string>().empty());
+}
+
+TEST_CASE("report_page_is_served") {
+    auto idx = index_of(fx::doc_lines());
+    fx::FakeLlm llm;
+    fx::HttpFake srv([&](httplib::Server& s) { add_routes(s, llm, idx, AskOptions{}); });
+    httplib::Client c(srv.url());
+    auto page = c.Get("/report");
+    REQUIRE(page);
+    CHECK(page->status == 200);
+    CHECK(page->body.find("<title>soc-llm-gateway report</title>") != std::string::npos);
+    auto main = c.Get("/");
+    REQUIRE(main);
+    CHECK(main->body.find("href=\"/report\"") != std::string::npos);  // the two pages link each other
 }
 
 TEST_CASE("server_binds_localhost_by_default") {

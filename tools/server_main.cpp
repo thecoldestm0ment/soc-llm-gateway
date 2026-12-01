@@ -19,43 +19,24 @@ int main(int argc, char** argv) {
     }
 
     const auto t0 = std::chrono::steady_clock::now();
-    std::ifstream in(args->log);
-    if (!in) {
-        std::cerr << "socgw-server: cannot read " << args->log << "\n";
+    const bool structured = args->log.ends_with(".jsonl");
+    std::vector<socgw::Event> events;
+    size_t from_fields = 0;
+    try {
+        events = socgw::read_log(args->log, from_fields);
+    } catch (const std::exception& e) {
+        std::cerr << "socgw-server: " << e.what() << "\n";
         return 1;
     }
-    // *.jsonl: {"raw": line, "fields": [[name, value], ...] | null} per event (tools/render_sysmon.py),
-    // field boundaries kept; anything else: plain lines, fields inferred from the text
-    const bool structured = args->log.size() > 6 && args->log.ends_with(".jsonl");
-    std::vector<socgw::Event> events;
-    size_t unparsed = 0, from_fields = 0;
-    std::string line;
-    for (uint32_t i = 0; std::getline(in, line); ++i) {
-        if (!line.empty() && line.back() == '\r') line.pop_back();
-        if (structured) {
-            const auto j = nlohmann::json::parse(line);
-            std::string raw = j.at("raw").get<std::string>();
-            const auto f = j.find("fields");
-            if (f != j.end() && f->is_array()) {
-                socgw::Fields fs;
-                for (const auto& p : *f) fs.emplace_back(p.at(0).get<std::string>(), p.at(1).get<std::string>());
-                events.push_back(socgw::make_event_from_sysmon(i, i, std::move(raw), fs));
-                ++from_fields;
-            } else {
-                events.push_back(socgw::make_event(i, i, std::move(raw)));
-            }
-        } else {
-            events.push_back(socgw::make_event(i, i, line));
-        }
-        unparsed += events.back().fields.empty();
-    }
+    size_t unparsed = 0;
+    for (const auto& e : events) unparsed += e.fields.empty();
     const auto idx = socgw::Index::build(std::move(events));
     const double ms = std::chrono::duration<double, std::milli>(std::chrono::steady_clock::now() - t0).count();
     std::cout << "indexed " << idx.size() << " lines (" << from_fields << " with field boundaries, " << unparsed
               << " unparsed) in " << ms << " ms\n";
     if (!structured)
         std::cout << "note: plain text log: fields are inferred from the text, which a value containing\n"
-                     "      \"Name=\" can fool; prefer the .jsonl from tools/render_sysmon.py\n";
+                     "      \"Name=\" can fool; prefer a .jsonl (tools/render_sysmon.py, tools/make_demo_log.py)\n";
 
     socgw::HttpLlm llm(args->llm);
     std::cout << "llama-server " << args->llm << (llm.healthy() ? " is up" : " is NOT answering /health yet") << "\n";

@@ -1,0 +1,214 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>soc-llm-gateway report</title>
+<style>
+  :root {
+    --bg: #f6f7f9; --panel: #ffffff; --text: #1d2330; --muted: #5d6677; --line: #dde1e8;
+    --ok: #1a7f4b; --ok-bg: #e3f4ea; --bad: #b42318; --bad-bg: #fde8e6; --warn: #8a5a00; --warn-bg: #fdf1d6;
+    --neutral: #4b5565; --neutral-bg: #eceef2; --accent: #2457c5; --mono: ui-monospace, SFMono-Regular, Menlo, Consolas, monospace;
+    --k-proc: #2457c5; --k-net: #7a4fc7; --k-ok: #1a7f4b; --k-fail: #b42318;
+  }
+  @media (prefers-color-scheme: dark) {
+    :root {
+      --bg: #12151b; --panel: #1a1f27; --text: #e6e9ef; --muted: #9aa3b2; --line: #2c3340;
+      --ok: #56c98b; --ok-bg: #173526; --bad: #f2877c; --bad-bg: #3d1d1a; --warn: #e9b64f; --warn-bg: #3a2f14;
+      --neutral: #b3bac6; --neutral-bg: #262c36; --accent: #7aa2f7;
+      --k-proc: #7aa2f7; --k-net: #b39af0; --k-ok: #56c98b; --k-fail: #f2877c;
+    }
+  }
+  * { box-sizing: border-box; }
+  body { margin: 0; background: var(--bg); color: var(--text); font: 15px/1.5 system-ui, -apple-system, "Segoe UI", sans-serif; }
+  main { max-width: 1080px; margin: 0 auto; padding: 20px 16px 48px; }
+  header { display: flex; align-items: baseline; justify-content: space-between; gap: 12px; flex-wrap: wrap; }
+  h1 { font-size: 20px; margin: 0; }
+  a { color: var(--accent); }
+  .sub, .meta { color: var(--muted); font-size: 13px; }
+  .pill { font-size: 12px; padding: 2px 10px; border-radius: 999px; background: var(--neutral-bg); color: var(--neutral); }
+  .panel { background: var(--panel); border: 1px solid var(--line); border-radius: 10px; padding: 16px; margin-top: 16px; }
+  .grid { display: grid; grid-template-columns: repeat(auto-fit, minmax(200px, 1fr)); gap: 10px; }
+  label { font-size: 12px; color: var(--muted); display: block; }
+  input[type=text] { width: 100%; font: inherit; padding: 7px 10px; border: 1px solid var(--line); border-radius: 8px; background: var(--bg); color: var(--text); }
+  .row { display: flex; gap: 10px; align-items: center; flex-wrap: wrap; margin-top: 12px; }
+  button { font: inherit; padding: 7px 12px; border-radius: 8px; border: 1px solid var(--line); background: var(--panel); color: var(--text); cursor: pointer; }
+  button.primary { background: var(--accent); border-color: var(--accent); color: #fff; }
+  h2 { font-size: 14px; margin: 18px 0 6px; color: var(--muted); font-weight: 600; text-transform: uppercase; letter-spacing: .04em; }
+  h2:first-child { margin-top: 0; }
+  .badge { display: inline-block; font-weight: 600; font-size: 12px; padding: 1px 10px; border-radius: 999px; white-space: nowrap; }
+  .checked { background: var(--ok-bg); color: var(--ok); }
+  .flagged { background: var(--warn-bg); color: var(--warn); }
+  .hyp { background: var(--neutral-bg); color: var(--neutral); }
+  ul.claims { list-style: none; padding: 0; margin: 0; }
+  ul.claims li { padding: 8px 10px; border-radius: 8px; margin-top: 6px; border: 1px solid var(--line); }
+  ul.claims li.bad { background: var(--warn-bg); border-color: transparent; }
+  .why { font-size: 13px; color: var(--warn); margin-top: 2px; }
+  a.ref { font-family: var(--mono); font-size: 12px; text-decoration: none; margin-left: 4px; }
+  table { width: 100%; border-collapse: collapse; font-size: 13px; }
+  th, td { text-align: left; padding: 6px 8px; border-bottom: 1px solid var(--line); vertical-align: top; }
+  tr.hit td { background: var(--neutral-bg); }
+  .mono { font-family: var(--mono); font-size: 12px; word-break: break-all; }
+  .kind { font-size: 12px; font-weight: 600; white-space: nowrap; }
+  .k-process_start { color: var(--k-proc); } .k-network { color: var(--k-net); }
+  .k-login_success { color: var(--k-ok); } .k-login_failure { color: var(--k-fail); }
+  .ev { font-family: var(--mono); font-size: 12px; cursor: pointer; color: var(--accent); background: none; border: 0; padding: 0 2px; }
+  .err { color: var(--bad); }
+  .scroll { overflow-x: auto; }
+  dialog { max-width: min(900px, 92vw); border: 1px solid var(--line); border-radius: 10px; background: var(--panel); color: var(--text); }
+  dialog pre { white-space: pre-wrap; word-break: break-all; font-family: var(--mono); font-size: 12px; }
+</style>
+</head>
+<body>
+<main>
+  <header>
+    <div><h1>Incident report</h1>
+      <div class="sub">The tables come from the index, with no LLM. The model's facts are checked against the rows they cite; hypotheses are not.</div></div>
+    <div class="row" style="margin:0"><a class="sub" href="/">← Ask a question</a><span class="pill" id="health">checking…</span></div>
+  </header>
+
+  <section class="panel">
+    <form id="form">
+      <div class="grid">
+        <div><label for="from">From</label><input type="text" id="from" placeholder="2026-11-20 09:00 or Nov 20 09:00" required></div>
+        <div><label for="to">To (a date or minute covers all of it)</label><input type="text" id="to" placeholder="2026-11-20 12:00" required></div>
+        <div><label for="host">Host (optional)</label><input type="text" id="host"></div>
+        <div><label for="user">User (optional)</label><input type="text" id="user"></div>
+      </div>
+      <div class="row">
+        <button class="primary" type="submit" id="go">Build report</button>
+        <label style="font-size:14px;color:var(--text)"><input type="checkbox" id="summary" checked> LLM summary</label>
+        <button type="button" id="whole">Whole log</button>
+        <span class="meta" id="status"></span>
+      </div>
+    </form>
+  </section>
+
+  <div id="out"></div>
+  <dialog id="dlg"><div class="meta" id="dlg-title"></div><pre id="dlg-body"></pre><button type="button" onclick="this.closest('dialog').close()">Close</button></dialog>
+</main>
+<script>
+"use strict";
+const esc = s => String(s ?? "").replace(/[&<>"']/g, c => ({"&":"&amp;","<":"&lt;",">":"&gt;","\"":"&quot;","'":"&#39;"}[c]));
+const $ = id => document.getElementById(id);
+const KIND = {process_start: "process", network: "connection", login_success: "login ok", login_failure: "login failed", group: "group"};
+let span = null, last = null;
+
+async function health() {
+  try {
+    const h = await (await fetch("/health")).json();
+    span = h;
+    $("health").textContent = `${h.events} events · LLM ${h.llm ? "up" : "down"}`;
+    if (!$("from").value && h.first) { $("from").value = h.first; $("to").value = h.last; }
+  } catch { $("health").textContent = "gateway unreachable"; }
+}
+
+const when = r => r.first === null ? "" : r.first + (r.last && r.last !== r.first ? " ~ " + r.last : "");
+const refs = rows => rows.map(n => `<a class="ref" href="#row-${n}" data-row="${n}">[${n}]</a>`).join("");
+const events = (ids, more) => ids.map(id => `<button type="button" class="ev" data-ev="${id}">${id}</button>`).join(" ") + (more ? ` <span class="meta">+${more}</span>` : "");
+
+function summaryHtml(s) {
+  if (!s) return "";
+  let h = `<section class="panel"><h2>Findings</h2>`;
+  if (s.error) return h + `<div class="err">No summary: ${esc(s.error)}. The tables below stand on their own.</div></section>`;
+  if (!s.parsed) return h + `<div class="err">The model's reply was ${s.truncated ? "cut at the token limit" : "not the expected JSON"}; nothing in it is used.</div><details class="meta"><summary>Reply</summary><pre>${esc(s.raw)}</pre></details></section>`;
+  const bad = s.facts.filter(f => !f.ok).length;
+  h += `<div class="meta">${s.facts.length} facts, ${s.facts.length - bad} checked, ${bad} flagged. The model saw rows 1–${s.rows_given} of ${s.rows_total}${s.rows_given < s.rows_total ? " (the context budget cut the rest)" : ""} · ${Math.round(s.llm_ms)} ms · ${s.prompt_tokens} prompt tokens</div>`;
+  h += `<ul class="claims">` + s.facts.map(f => `<li class="${f.ok ? "" : "bad"}"><span class="badge ${f.ok ? "checked" : "flagged"}">${f.ok ? "checked" : "unverified"}</span> ${esc(f.text)}${refs(f.rows)}${f.count !== null ? ` <span class="meta">(count ${f.count})</span>` : ""}` +
+    f.checks.filter(c => !c.ok).map(c => `<div class="why">${esc(c.what)}: ${esc(c.reason)}</div>`).join("") + `</li>`).join("") + `</ul>`;
+  if (s.hypotheses.length) h += `<h2>Hypotheses (not checked)</h2><ul class="claims">` + s.hypotheses.map(x => `<li><span class="badge hyp">hypothesis</span> ${esc(x.text)}${refs(x.rows)}</li>`).join("") + `</ul>`;
+  if (s.unknowns.length) h += `<h2>Open questions</h2><ul class="claims">` + s.unknowns.map(u => `<li>${esc(u)}</li>`).join("") + `</ul>`;
+  return h + `</section>`;
+}
+
+function render(j) {
+  const r = j.report;
+  let h = `<section class="panel"><div class="row" style="margin:0;justify-content:space-between"><div class="meta">${esc(r.from)} to ${esc(r.to)} · ${r.events_in_scope} events in scope · ${r.timeline.length} timeline rows · ${r.iocs.length} IOCs</div>
+    <div class="row" style="margin:0"><button type="button" id="md">Download Markdown</button><button type="button" id="copy">Copy Markdown</button></div></div></section>`;
+  h += summaryHtml(j.summary);
+  h += `<section class="panel"><h2>Timeline</h2><div class="scroll"><table><tr><th>#</th><th>time</th><th>×</th><th>kind</th><th>what</th><th>events</th></tr>` +
+    r.timeline.map(row => `<tr id="row-${row.n}"><td>${row.n}</td><td class="mono" style="white-space:nowrap">${esc(when(row))}</td><td>${row.count}</td>
+      <td class="kind k-${esc(row.kind)}">${esc(KIND[row.kind] || row.kind)}</td><td class="mono">${esc(row.text)}</td><td>${events(row.events, row.events_more)}</td></tr>`).join("") + `</table></div>`;
+  if (!r.timeline.length) h += `<div class="meta">No process, connection or login events in this window.</div>`;
+  if (r.rows_cut.length) h += `<div class="meta">Not shown (over the per-kind cap): ${esc(r.rows_cut.map(c => c.rows + " " + (KIND[c.kind] || c.kind) + " rows").join(", "))}.</div>`;
+  h += `</section><section class="panel"><h2>IOCs (hashes and IPs)</h2><div class="scroll"><table><tr><th>value</th><th>type</th><th>fields</th><th>events</th><th>first</th><th>last</th><th>first events</th></tr>` +
+    r.iocs.map(i => `<tr><td class="mono">${esc(i.value)}</td><td>${esc(i.type)}</td><td class="mono">${esc(i.fields.join(", "))}</td><td>${i.events}</td>
+      <td class="mono">${esc(i.first)}</td><td class="mono">${esc(i.last)}</td><td>${events(i.sample, 0)}</td></tr>`).join("") + `</table></div>`;
+  if (r.iocs_cut) h += `<div class="meta">${r.iocs_cut} more IOCs not shown.</div>`;
+  $("out").innerHTML = h + `</section>`;
+  $("md").onclick = () => download(markdown(j));
+  $("copy").onclick = async () => { try { await navigator.clipboard.writeText(markdown(j)); $("status").textContent = "Markdown copied."; } catch { $("status").textContent = "Copy failed; use Download."; } };
+}
+
+const cell = s => String(s ?? "").replace(/\|/g, "\\|").replace(/\n/g, " ");
+function markdown(j) {
+  const r = j.report, s = j.summary;
+  let m = `# Incident report\n\nWindow: ${r.from} to ${r.to}. Events in scope: ${r.events_in_scope}.\n` +
+    `Tables come from the index (no LLM). Facts marked "checked" had their IOCs, names, counts and times matched to the rows they cite; other words are not checked, and neither are hypotheses.\n`;
+  if (s && s.parsed && !s.error) {
+    m += `\n## Findings\n\n` + s.facts.map(f => `- ${f.ok ? "[checked]" : "[UNVERIFIED]"} ${f.text} (rows ${f.rows.join(", ")})` +
+      f.checks.filter(c => !c.ok).map(c => `\n  - ${c.what}: ${c.reason}`).join("")).join("\n") + "\n";
+    if (s.hypotheses.length) m += `\n## Hypotheses (not checked)\n\n` + s.hypotheses.map(x => `- ${x.text} (rows ${x.rows.join(", ")})`).join("\n") + "\n";
+    if (s.unknowns.length) m += `\n## Open questions\n\n` + s.unknowns.map(u => `- ${u}`).join("\n") + "\n";
+    if (s.rows_given < s.rows_total) m += `\nThe model saw rows 1-${s.rows_given} of ${s.rows_total}.\n`;
+  } else if (s) {
+    m += `\nNo usable summary${s.error ? ": " + s.error : ""}.\n`;
+  }
+  m += `\n## Timeline\n\n| # | time | count | kind | what | events |\n| --- | --- | --- | --- | --- | --- |\n` +
+    r.timeline.map(x => `| ${x.n} | ${cell(when(x))} | ${x.count} | ${KIND[x.kind] || x.kind} | ${cell(x.text)} | ${x.events.join(" ")}${x.events_more ? " +" + x.events_more : ""} |`).join("\n") + "\n";
+  m += `\n## IOCs\n\n| value | type | fields | events | first | last |\n| --- | --- | --- | --- | --- | --- |\n` +
+    r.iocs.map(i => `| ${cell(i.value)} | ${i.type} | ${cell(i.fields.join(", "))} | ${i.events} | ${cell(i.first)} | ${cell(i.last)} |`).join("\n") + "\n";
+  return m;
+}
+
+function download(text) {
+  const a = document.createElement("a");
+  a.href = URL.createObjectURL(new Blob([text], {type: "text/markdown"}));
+  a.download = "incident-report.md";
+  a.click();
+  setTimeout(() => URL.revokeObjectURL(a.href), 1000);
+}
+
+document.addEventListener("click", async e => {
+  const ev = e.target.closest("[data-ev]");
+  if (ev) {
+    $("dlg-title").textContent = "Event " + ev.dataset.ev;
+    $("dlg-body").textContent = "…";
+    $("dlg").showModal();
+    try { const x = await (await fetch("/events/" + ev.dataset.ev)).json(); $("dlg-body").textContent = x.raw ?? x.error; }
+    catch (err) { $("dlg-body").textContent = String(err); }
+    return;
+  }
+  const ref = e.target.closest("[data-row]");
+  if (ref) {
+    document.querySelectorAll("tr.hit").forEach(t => t.classList.remove("hit"));
+    const tr = $("row-" + ref.dataset.row);
+    if (tr) tr.classList.add("hit");
+  }
+});
+
+$("whole").addEventListener("click", () => { if (span && span.first) { $("from").value = span.first; $("to").value = span.last; } });
+
+$("form").addEventListener("submit", async e => {
+  e.preventDefault();
+  $("go").disabled = true;
+  $("out").innerHTML = "";
+  $("status").textContent = $("summary").checked ? "Building the tables and asking the model…" : "Building the tables…";
+  const body = {from: $("from").value, to: $("to").value, summary: $("summary").checked};
+  if ($("host").value) body.host = $("host").value;
+  if ($("user").value) body.user = $("user").value;
+  try {
+    const res = await fetch("/report", {method: "POST", headers: {"Content-Type": "application/json"}, body: JSON.stringify(body)});
+    const j = await res.json();
+    if (!res.ok) { $("out").innerHTML = `<section class="panel err">HTTP ${res.status}: ${esc(j.error)}</section>`; }
+    else { last = j; render(j); }
+    $("status").textContent = "";
+  } catch (err) {
+    $("out").innerHTML = `<section class="panel err">${esc(err)}</section>`;
+    $("status").textContent = "";
+  } finally { $("go").disabled = false; }
+});
+health();
+</script>
+</body>
+</html>

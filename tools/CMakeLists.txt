@@ -6,12 +6,17 @@ target_compile_options(socgw_eval PRIVATE -Wall -Wextra -Wpedantic)
 add_executable(socgw-eval eval_main.cpp)
 target_link_libraries(socgw-eval PRIVATE socgw_eval)
 
-# tools/ui/index.html is compiled in (one self-contained page; no files to deploy next to the binary)
+# tools/ui/index.html and report.html are compiled in (self-contained pages; no files to deploy
+# next to the binary)
 file(READ ${CMAKE_CURRENT_SOURCE_DIR}/ui/index.html SOCGW_UI_HTML)
 configure_file(${CMAKE_CURRENT_SOURCE_DIR}/ui/ui_html.cpp.in ${CMAKE_CURRENT_BINARY_DIR}/ui_html.cpp @ONLY)
-set_property(DIRECTORY APPEND PROPERTY CMAKE_CONFIGURE_DEPENDS ${CMAKE_CURRENT_SOURCE_DIR}/ui/index.html)
+file(READ ${CMAKE_CURRENT_SOURCE_DIR}/ui/report.html SOCGW_REPORT_HTML)
+configure_file(${CMAKE_CURRENT_SOURCE_DIR}/ui/report_html.cpp.in ${CMAKE_CURRENT_BINARY_DIR}/report_html.cpp @ONLY)
+set_property(DIRECTORY APPEND PROPERTY CMAKE_CONFIGURE_DEPENDS ${CMAKE_CURRENT_SOURCE_DIR}/ui/index.html
+             ${CMAKE_CURRENT_SOURCE_DIR}/ui/report.html)
 
-add_library(socgw_server_lib server_routes.cpp metrics.cpp ${CMAKE_CURRENT_BINARY_DIR}/ui_html.cpp)
+add_library(socgw_server_lib server_routes.cpp metrics.cpp ${CMAKE_CURRENT_BINARY_DIR}/ui_html.cpp
+            ${CMAKE_CURRENT_BINARY_DIR}/report_html.cpp)
 target_include_directories(socgw_server_lib PUBLIC ${CMAKE_CURRENT_SOURCE_DIR})
 target_link_libraries(socgw_server_lib PUBLIC socgw_core socgw_httplib)
 target_compile_options(socgw_server_lib PRIVATE -Wall -Wextra -Wpedantic)

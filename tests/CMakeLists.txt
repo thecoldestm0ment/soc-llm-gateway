@@ -18,12 +18,14 @@ add_executable(socgw_tests
   test_metrics.cpp
   test_structured.cpp
   test_log_time.cpp
+  test_report.cpp
 )
 target_link_libraries(socgw_tests PRIVATE socgw_core socgw_eval socgw_server_lib socgw_bench_lib socgw_httplib socgw_third_party)
+target_compile_definitions(socgw_tests PRIVATE SOCGW_SOURCE_DIR="${CMAKE_SOURCE_DIR}")  # data/demo
 
 # One ctest entry per file (ctest -R ioc runs test_ioc.cpp only), through doctest's
 # source-file filter.
 foreach(name smoke sysmon_line ioc index verify eval_mapping llm_http query query_exec prompt verify_cited
-             gateway server ssh_line bench metrics structured log_time)
+             gateway server ssh_line bench metrics structured log_time report)
   add_test(NAME ${name} COMMAND socgw_tests --source-file=*test_${name}.cpp)
 endforeach()
