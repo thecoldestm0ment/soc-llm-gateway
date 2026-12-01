@@ -125,3 +125,23 @@ def test_build_cycles_formats_and_main_is_private(tmp_path):
     assert len((tmp_path / "private" / "timeq" / "tasks.jsonl").read_text(encoding="utf-8").splitlines()) == 3
     with pytest.raises(SystemExit):
         tq.main(["--tasks", str(src), "--out", str(tmp_path / "public")])
+
+
+def test_held_out_set_skips_earlier_documents_and_ranges(tmp_path):
+    tasks = [s8_task(f"m|S8|2048|{i}|0") for i in range(8)] + [s6_task(f"m|S6|2048|{i}|0") for i in range(6)]
+    first = tq.build(tasks, {"S8": 2, "S6": 1})
+    second = tq.build(tasks, {"S8": 2, "S6": 1}, exclude=first)
+    assert second
+    docs = lambda rows: {r["time_question"]["base_key"] for r in rows}  # noqa: E731
+    spans = lambda rows: {(r["scenario"], r["time_question"]["from"], r["time_question"]["to"]) for r in rows}  # noqa: E731
+    assert not docs(first) & docs(second)
+    assert not spans(first) & spans(second)
+    # through main, with the earlier set's file
+    src, old = tmp_path / "private" / "in.jsonl", tmp_path / "private" / "old.jsonl"
+    src.parent.mkdir()
+    src.write_text("".join(json.dumps(t) + "\n" for t in tasks), encoding="utf-8")
+    old.write_text("".join(json.dumps(r) + "\n" for r in first), encoding="utf-8")
+    assert tq.main(["--tasks", str(src), "--out", str(tmp_path / "private" / "new"), "--s8", "2", "--s6", "1",
+                    "--exclude", str(old)]) == 0
+    new = [json.loads(l) for l in (tmp_path / "private" / "new" / "tasks.jsonl").read_text(encoding="utf-8").splitlines()]
+    assert not docs(first) & docs(new)

@@ -1,12 +1,14 @@
 // socgw-bench --tasks <tasks.jsonl> --model-id <id> --mode retrieve|stuff --kv <label>
 //             --out <results.jsonl> [--meta <json>] [--llm http://127.0.0.1:8090] [--scenario S8|S6] [--max N]
-//             [--time-match normalized|text]
+//             [--time-match normalized|text] [--question-time on|off]
 // socgw-bench --parse-only --tasks <tasks.jsonl> [--model-id <id>]
 //
 // --time-match text: the M2 baseline of the M3 time comparison (M2 planner wording, time ranges
-// compared as text). It is part of the run's conditions.
-// --parse-only also counts @timestamp values the gateway cannot read as times and, for the M3
-// time set, checks each task's gold lines against the query the question means.
+// compared as text). --question-time off: the planner's time is used as written (M3.1); on (the
+// default) the range the question writes takes precedence. Both are part of the run's conditions.
+// --parse-only also counts @timestamp values the gateway cannot read as times and the questions
+// it reads a time range from, and, for the M3 time set, checks each task's gold lines against
+// the query the question means and the range it reads against the question's own.
 //
 // Runs every task of the model (and scenario) not yet in --out, appending one line each; a line
 // counts only once it is written, flushed and fsynced (any failure stops the run, exit 1).
@@ -35,6 +37,7 @@ struct Args {
     std::string tasks, model_id, kv, out, llm = "http://127.0.0.1:8090", scenario, meta;
     std::string mode = "retrieve";
     std::string time_match = "normalized";
+    std::string question_time = "on";
     long max = -1;
     bool parse_only = false;  // no LLM: report how many document lines the parsers read
 };
@@ -44,8 +47,9 @@ struct Args {
 // the question means.
 int parse_only(const Args& a) {
     std::ifstream in(a.tasks);
-    // scenario -> tasks, lines, unparsed, gold unparsed, structured, unreadable times, time tasks, time gold mismatches
-    std::map<std::string, std::array<long, 8>> by;
+    // scenario -> tasks, lines, unparsed, gold unparsed, structured, unreadable times, time tasks,
+    // time gold mismatches, questions with a range read, time tasks whose read range is the question's
+    std::map<std::string, std::array<long, 10>> by;
     std::string line;
     while (std::getline(in, line)) {
         const auto j = nlohmann::json::parse(line);
@@ -65,18 +69,31 @@ int parse_only(const Args& a) {
                     c[5] += !idx.time(e.id);
                     break;
                 }
+        const auto read = socgw::time_from_question(t.question);
+        c[8] += read.has_value();
         if (t.time_question) {
             ++c[6];
             if (!socgw::time_gold_matches(t, idx)) {
                 ++c[7];
                 std::cerr << "time gold differs from the meant query: " << t.key << "\n";
             }
+            bool same = false;
+            if (read) {
+                const auto [a1, a2] = socgw::read_time_range(read->range);
+                const auto [b1, b2] = socgw::read_time_range({t.time_question->from, t.time_question->to});
+                same = socgw::compare(a1, b1) == 0 && socgw::compare(a2, b2) == 0;
+            }
+            c[9] += same;
+            if (!same) std::cerr << "question range not read as written: " << t.key << "\n";
         }
     }
     for (const auto& [sc, c] : by) {
         std::cout << sc << ": " << c[0] << " tasks, " << c[1] << " lines, " << c[4] << " from exported fields, " << c[2]
-                  << " unparsed, " << c[3] << " answer lines unparsed, " << c[5] << " @timestamp values not read as times";
-        if (c[6] > 0) std::cout << ", time set: " << c[7] << " of " << c[6] << " gold sets differ from the meant query";
+                  << " unparsed, " << c[3] << " answer lines unparsed, " << c[5] << " @timestamp values not read as times, "
+                  << c[8] << " questions with a time range read";
+        if (c[6] > 0)
+            std::cout << ", time set: " << c[7] << " of " << c[6] << " gold sets differ from the meant query, " << c[9]
+                      << " of " << c[6] << " question ranges read as written";
         std::cout << "\n";
     }
     return 0;
@@ -98,6 +115,7 @@ bool parse(int argc, char** argv, Args& a, std::string& err) {
         else if (f == "--meta") a.meta = v;
         else if (f == "--max") a.max = std::stol(v);
         else if (f == "--time-match") a.time_match = v;
+        else if (f == "--question-time") a.question_time = v;
         else { err = "unknown option " + f; return false; }
     }
     if (a.parse_only) {
@@ -134,6 +152,7 @@ int check_meta(const Args& a) {
     now["kv_label"] = a.kv;
     now["model_id"] = a.model_id;
     now["time_match"] = a.time_match;
+    now["question_time"] = a.question_time;
     std::ifstream in(path);
     if (!in) {
         if (file_has_data(a.out)) {
@@ -181,6 +200,11 @@ int main(int argc, char** argv) {
         std::cerr << "socgw-bench: --time-match must be normalized or text\n";
         return 2;
     }
+    if (a.question_time != "on" && a.question_time != "off") {
+        std::cerr << "socgw-bench: --question-time must be on or off\n";
+        return 2;
+    }
+    opt.question_time = a.question_time == "on";
     if (const int rc = check_meta(a); rc != 0) return rc;
     const auto done = socgw::done_keys(a.out);
 

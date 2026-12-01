@@ -13,14 +13,16 @@
 #      MAX (optional: at most this many new tasks per bench call, for a dry run),
 #      MODES (default "retrieve stuff"; e.g. MODES=retrieve to run only the gateway),
 #      TIME_MATCH (default normalized; text = the M2 baseline of the M3 time comparison, written
-#      to results_*_m2time.jsonl next to the normalized results).
+#      to results_*_m2time.jsonl next to the normalized results),
+#      QUESTION_TIME (default on; off = the planner's time as written, the M3.1 behaviour, written
+#      to results_*_noqt.jsonl; with TIME_MATCH=text it is always off).
 # The task file, llama-server and model sha256, the gateway commit, ctx, the KV line of the server
 # log and the GPU names are passed to socgw-bench as the run's conditions (--meta): a results
 # file is never resumed under different ones.
 set -uo pipefail
 
 if [ $# -lt 4 ]; then
-  sed -n '2,19p' "$0"
+  sed -n '2,21p' "$0"
   exit 2
 fi
 model=$1 id=$2 gpus=$3 port=$4
@@ -33,9 +35,11 @@ ctx=${CTX:-131072}
 bench=./build/release/tools/socgw-bench
 out=${OUT:-data/private/bench}
 tm=${TIME_MATCH:-normalized}
+qt=${QUESTION_TIME:-on}
+case "$qt" in on|off) ;; *) echo "error: QUESTION_TIME must be on or off"; exit 2 ;; esac
 case "$tm" in
-  normalized) suffix="" ;;
-  text) suffix="_m2time" ;;
+  normalized) suffix=""; [ "$qt" = off ] && suffix="_noqt" ;;
+  text) suffix="_m2time"; qt=off ;;
   *) echo "error: TIME_MATCH must be normalized or text"; exit 2 ;;
 esac
 mkdir -p "$out/logs"
@@ -86,8 +90,9 @@ for kv in "${kvs[@]}"; do
   meta=$(printf '{"tasks_sha256":"%s","gateway_commit":"%s","gateway_dirty_files":%d,"llama_server":"%s","llama_server_sha256":"%s","model":"%s","model_sha256":"%s","ctx":%d,"kv":"%s","kv_cache_log":"%s","gpus":"%s","gpu_names":"%s"}' \
     "$tasks_sha" "$commit" "$dirty" "$llama" "$llama_sha" "$model" "$model_sha" "$ctx" "$kv" "$kv_log" "$gpus" "$gpu_names")
   for mode in ${MODES:-retrieve stuff}; do
-    echo "[$(date '+%F %T')] $id kv=$kv mode=$mode time=$tm"
+    echo "[$(date '+%F %T')] $id kv=$kv mode=$mode time=$tm question_time=$qt"
     "$bench" --tasks "$out/tasks.jsonl" --model-id "$id" --mode "$mode" --kv "$kv" --meta "$meta" --time-match "$tm" \
+      --question-time "$qt" \
       --llm "http://127.0.0.1:$port" --out "$out/results_${id}_${mode}_${kv}${suffix}.jsonl" ${MAX:+--max "$MAX"} || exit 1
   done
   stop_server

@@ -20,6 +20,9 @@ instant; no event of the kind lies in between). A range holds 1 to 10 such event
 of that day (at most 50).
 
 Per model: --s8 documents (default 30) and --s6 (default 20), in a fixed shuffled order.
+--exclude <earlier tasks.jsonl> (repeatable) builds a held-out set: the earlier set's documents
+are skipped, and so is any range it already asked about (M3.2: the first set was used to fix the
+gateway, so it only checks for regressions).
 Writes <out>/tasks.jsonl: the bench task format with the new question, gold "" (the answer is a
 set of lines), gold_line the first gold line, and "time_question": {base_key, format, field,
 value, from, to, gold_lines}. The key is "<base key>|time|<format>".
@@ -171,10 +174,17 @@ def make_question(task: dict, fmt: str, rng: random.Random) -> dict | None:
     return t
 
 
-def build(tasks: list[dict], per_scenario: dict[str, int]) -> list[dict]:
+def build(tasks: list[dict], per_scenario: dict[str, int], exclude: list[dict] | None = None) -> list[dict]:
+    """`exclude`: earlier time questions. Their documents are skipped, and so is a new question
+    whose range equals one of theirs, so a new set does not repeat what the gateway was fixed on.
+    Such a document is tried with the next format instead (every S6 log is one day, so an S6 date
+    question always repeats one). Without `exclude` the set is the same as before."""
+    used_docs = {e["time_question"]["base_key"] for e in exclude or []}
+    used_ranges = {(e["model_id"], e["scenario"], e["time_question"]["from"], e["time_question"]["to"])
+                   for e in exclude or []}
     groups: dict[tuple, list[dict]] = defaultdict(list)
     for t in tasks:
-        if t["scenario"] in per_scenario:
+        if t["scenario"] in per_scenario and t["key"] not in used_docs:
             groups[(t["model_id"], t["scenario"])].append(t)
     out = []
     for (model, sc), docs in sorted(groups.items()):
@@ -185,11 +195,18 @@ def build(tasks: list[dict], per_scenario: dict[str, int]) -> list[dict]:
         for doc in docs:
             if made == per_scenario[sc]:
                 break
-            fmt = fmts[made % len(fmts)]
-            q = make_question(doc, fmt, random.Random(f"{doc['key']}|{fmt}"))
-            if q is not None:
+            for k in range(len(fmts)):
+                fmt = fmts[(made + k) % len(fmts)]
+                q = make_question(doc, fmt, random.Random(f"{doc['key']}|{fmt}"))
+                if q is None:
+                    if k == 0:
+                        break  # as always: no fitting range in its turn's format, the document is skipped
+                    continue
+                if (model, sc, q["time_question"]["from"], q["time_question"]["to"]) in used_ranges:
+                    continue  # asked in the earlier set: the next format
                 out.append(q)
                 made += 1
+                break
     return out
 
 
@@ -199,11 +216,15 @@ def main(argv: list[str] | None = None) -> int:
     ap.add_argument("--out", type=Path, required=True)
     ap.add_argument("--s8", type=int, default=30)
     ap.add_argument("--s6", type=int, default=20)
+    ap.add_argument("--exclude", type=Path, action="append", default=[],
+                    help="an earlier time set's tasks.jsonl: its documents and ranges are not used again")
     args = ap.parse_args(argv)
     check_private(args.out)
     with args.tasks.open(encoding="utf-8") as f:
         tasks = [json.loads(line) for line in f if line.strip()]
-    rows = build(tasks, {"S8": args.s8, "S6": args.s6})
+    exclude = [json.loads(line) for p in args.exclude for line in p.read_text(encoding="utf-8").splitlines()
+               if line.strip()]
+    rows = build(tasks, {"S8": args.s8, "S6": args.s6}, exclude)
     args.out.mkdir(parents=True, exist_ok=True)
     with (args.out / "tasks.jsonl").open("w", encoding="utf-8") as out:
         for r in rows:

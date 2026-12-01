@@ -160,6 +160,13 @@ AskResult ask(Llm& llm, const Index& idx, std::string_view question, Mode mode, 
         r.timings.total_ms = ms_since(t_start);
         return r;
     }
+    // the range the question writes takes precedence over the planner's (normalized only)
+    r.question_time_on = opt.question_time && tm == TimeMatch::normalized;
+    const auto stated = r.question_time_on ? time_from_question(question) : std::nullopt;
+    auto correct = [&](Query& q) {
+        if (stated) r.question_time = apply_question_time(q, *stated);
+    };
+    correct(*r.query);
 
     // 2. search; a query that finds nothing gets one more planner call with feedback
     auto t_q = Clock::now();
@@ -177,6 +184,7 @@ AskResult ask(Llm& llm, const Index& idx, std::string_view question, Mode mode, 
             auto c = plan_call();
             std::string second_error;
             if (auto second = try_parse(c.content, second_error, tm)) {  // else keep the first query
+                correct(*second);
                 t_q = Clock::now();
                 r.retrieved = run_query(idx, *second);
                 r.timings.query_ms += ms_since(t_q);
@@ -245,7 +253,9 @@ nlohmann::json to_json(const AskResult& r, const Index& idx) {
         {"zero_result_retry", r.zero_result_retry},
         {"first_query", r.first_query ? to_json(*r.first_query) : nlohmann::json(nullptr)},
         {"retry_feedback", r.retry_feedback},
-        {"retrieved", {{"ids", r.retrieved.ids}, {"total", r.retrieved.total}}},
+        {"question_time_on", r.question_time_on},
+        {"question_time", r.question_time ? to_json(*r.question_time) : nlohmann::json(nullptr)},
+        {"retrieved",{{"ids", r.retrieved.ids}, {"total", r.retrieved.total}}},
         {"context_included", r.context_included},
         {"reasoner_called", r.reasoner_called},
         {"verification",

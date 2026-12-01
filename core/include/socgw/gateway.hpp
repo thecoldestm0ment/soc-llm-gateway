@@ -24,6 +24,7 @@
 #include "socgw/prompt.hpp"
 #include "socgw/query.hpp"
 #include "socgw/query_exec.hpp"
+#include "socgw/question_time.hpp"
 #include "socgw/verify.hpp"
 
 namespace socgw {
@@ -37,6 +38,9 @@ struct AskOptions {
     std::chrono::milliseconds plan_timeout{60000}, reason_timeout{120000}, stuff_timeout{900000};
     // text: the M2 baseline of the M3 time comparison (M2 planner wording, time compared as text)
     TimeMatch time_match = TimeMatch::normalized;
+    // read the time range the question writes and let it take precedence over the planner's
+    // (question_time.hpp); normalized only. Off: the M3.1 behaviour, for the comparison.
+    bool question_time = true;
 };
 
 struct Timings {
@@ -61,7 +65,9 @@ struct AskResult {
     bool zero_result_retry = false; // the first query found nothing and the planner was asked once more
     std::optional<Query> first_query;  // that first query (set with zero_result_retry)
     std::string retry_feedback;        // what the retry told the planner (zero_result_feedback)
-    QueryResult retrieved;         // retrieve: the query's events; stuff: every event
+    bool question_time_on = false;     // AskOptions::question_time took effect (normalized)
+    std::optional<TimeCorrection> question_time;  // the question's range, applied to the final query
+    QueryResult retrieved;        // retrieve: the query's events; stuff: every event
     std::vector<uint32_t> shown;   // events put in the reasoner prompt, in prompt order
     size_t context_included = 0;   // shown.size()
     bool reasoner_called = false;  // the reasoner was asked (even if the call then failed)
@@ -75,7 +81,9 @@ struct AskResult {
 
 // retrieve:
 //  1. planner (schema-constrained). If parse_query rejects the reply, ask once more with the
-//     reason; a second rejection ends with query_error (no reasoner call).
+//     reason; a second rejection ends with query_error (no reasoner call). With
+//     AskOptions::question_time, a range the question writes replaces the query's time (and
+//     time-field eq/in filters inside it) before it runs, here and after the retry.
 //  2. run_query. No events -> one more planner call with feedback from the index
 //     (check_filters: each condition's own count, and the fields that do hold a value that
 //     matched nothing); its query, if valid, replaces the first. Still no events -> not_found,

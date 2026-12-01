@@ -354,7 +354,9 @@ def time_rows(tasks: dict[str, dict], results: list[dict]) -> list[dict]:
     last: dict[tuple, dict] = {}
     for r in results:
         if r.get("key") in tasks:
-            last[(r["key"], r["mode"], r["kv"], r.get("time_match") or "normalized")] = r
+            # the condition: time match, and whether the question's own range took precedence
+            tm = (r.get("time_match") or "normalized") + ("+question" if r.get("question_time_on") else "")
+            last[(r["key"], r["mode"], r["kv"], tm)] = r
     expected: dict[tuple, int] = defaultdict(int)
     for t in tasks.values():
         for fmt in (t["time_question"]["format"], "all"):
@@ -373,7 +375,11 @@ def time_rows(tasks: dict[str, dict], results: list[dict]) -> list[dict]:
                     "expected": exp, "done": len(rs), "all_found": found, "all_found_pct": pct(found, exp),
                     "recall": round(100.0 * sum(e["matched"] / e["gold"] for e in ev) / exp, 1) if exp else None,
                     "exact": sum(e["matched"] == e["gold"] and e["extra"] == 0 for e in ev),
-                    "no_time": sum(bool(r.get("query")) and not r["query"].get("time") for r in rs),
+                    # the planner's own query: with the question's range applied, what it wrote before
+                    "no_time": sum(bool(r.get("query")) and not ((r.get("question_time") or {}).get("planner_time")
+                                                                  if r.get("question_time") else r["query"].get("time"))
+                                   for r in rs),
+                    "corrected": sum(bool((r.get("question_time") or {}).get("changed")) for r in rs),
                     "rejected": sum(r.get("query") is None and bool(r.get("query_error")) for r in rs),
                     # the last rejection was about the time (normalized only: text never reads it)
                     "time_rejected": sum(r.get("query") is None and (r.get("query_error") or "").startswith("time.")
@@ -388,14 +394,16 @@ def time_markdown(rows: list[dict]) -> str:
              "`all found`: the final query selects every gold line (other events may come too); `recall`: the share "
              "of gold lines selected, averaged over the expected questions; `exact`: all found and nothing else. "
              "Time match `normalized` is M3 (ISO 8601 prompt, times read as times); `text` is the M2 baseline (copy the "
-             "log's format, compared as text). A missing run, or a planner that gave no query, finds nothing.", "",
+             "log's format, compared as text); `+question`: the range the question writes took precedence over the "
+             "planner's (M3.2). `no time range`: the planner wrote none. `corrected`: the question's range changed the "
+             "planner's query. A missing run, or a planner that gave no query, finds nothing.", "",
              "| model | task | KV | time match | format | done/expected | all found % | recall % | exact | "
-             "no time range | no valid query | of which the time | errors |",
-             "| --- | --- | --- | --- | --- | --- | --- | --- | --- | --- | --- | --- | --- |"]
+             "no time range | corrected | no valid query | of which the time | errors |",
+             "| --- | --- | --- | --- | --- | --- | --- | --- | --- | --- | --- | --- | --- | --- |"]
     for x in rows:
         lines.append(f"| {x['model_id']} | {x['scenario']} | {x['kv']} | {x['time_match']} | {x['format']} | "
                      f"{x['done']}/{x['expected']} | {x['all_found_pct']} | {x['recall']} | {x['exact']} | "
-                     f"{x['no_time']} | {x['rejected']} | {x['time_rejected']} | {x['errors']} |")
+                     f"{x['no_time']} | {x['corrected']} | {x['rejected']} | {x['time_rejected']} | {x['errors']} |")
     incomplete = [x for x in rows if x["format"] == "all" and x["done"] < x["expected"]]
     if incomplete:
         lines += ["", "**Incomplete conditions (do not read as final):**", ""]

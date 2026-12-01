@@ -134,6 +134,12 @@ function render(j) {
   if (j.answer.truncated) h += `<div class="err">The answer was cut at the token limit.</div>`;
   if (j.query_error) h += `<div class="err">Query rejected: ${esc(j.query_error)}</div>`;
   if (j.zero_result_retry) h += `<details class="meta"><summary>The first query found nothing; the planner was asked once more with these counts from the index.</summary><pre>${esc(j.retry_feedback || "")}</pre></details>`;
+  const qt = j.question_time;
+  if (qt && qt.changed) {
+    const what = qt.action === "added" ? "the planner wrote no time range" : qt.action === "replaced" ? `the planner wrote ${qt.planner_time.from} to ${qt.planner_time.to}` : "the planner's range was the same";
+    const dropped = qt.dropped.map(f => `${f.field} ${f.op} ${f.values.join(", ")}`).join("; ");
+    h += `<div class="meta">Time range read from the question ("${esc(qt.phrase)}") and used instead: ${esc(what)}${dropped ? `; dropped ${esc(dropped)}` : ""}.</div>`;
+  }
   if (v.bad_citations && v.bad_citations.length) h += `<div class="err">Cited events the model was not shown: ${esc(v.bad_citations.map(id => "event " + id).join(", "))}</div>`;
   if (items.length) {
     // a distance needs an anchor: the target event, or at least one valid cited event
@@ -145,7 +151,7 @@ function render(j) {
   if (j.citations && j.citations.length) {
     h += `<h2>Cited log lines</h2>` + j.citations.map(c => `<div class="meta">E#${c.ref} · line ${c.line_no + 1}</div><div class="line">${highlight(c.raw, items)}</div>`).join("");
   }
-  if (j.query) h += `<h2>Query the model wrote</h2><pre>${esc(JSON.stringify(j.query, null, 2))}</pre>`;
+  if (j.query) h += `<h2>${qt && qt.changed ? "Query that ran (the model's, with the question's time range)" : "Query the model wrote"}</h2><pre>${esc(JSON.stringify(j.query, null, 2))}</pre>`;
   h += `<h2>Time</h2>${timings(j.timings)}`;
   $("result").innerHTML = h;
   $("result").hidden = false;

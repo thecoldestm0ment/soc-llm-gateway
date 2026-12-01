@@ -181,8 +181,17 @@ def test_time_table(tmp_path):
     assert t["recall"] == 33.3  # 0 + 1 + 0 over 3
     assert rows[("text", "syslog")]["expected"] == 2 and rows[("text", "date")]["done"] == 1
     md = br.time_markdown(s["time"])
-    assert "| m | S6 | f16-f16 | normalized | all | 3/3 | 66.7 | 66.7 | 1 | 0 | 1 | 1 | 0 |" in md
+    assert "| m | S6 | f16-f16 | normalized | all | 3/3 | 66.7 | 66.7 | 1 | 0 | 0 | 1 | 1 | 0 |" in md
     assert "Incomplete" not in md
+    # the question's own range applied (M3.2): its own condition; "no time range" is the planner's
+    qt = {"planner_time": None, "action": "added", "changed": True}
+    write(tmp_path / "results_m_retrieve_f16_qt.jsonl",
+          [{**rec(i, {"gold": 2, "matched": 2, "extra": 0}, "normalized"), "question_time_on": True, "question_time": qt}
+           for i in range(3)])
+    rows = {(x["time_match"], x["format"]): x for x in br.build(tmp_path)["time"]}
+    on = rows[("normalized+question", "all")]
+    assert (on["done"], on["all_found"], on["no_time"], on["corrected"]) == (3, 3, 3, 3)
+    assert rows[("normalized", "all")]["corrected"] == 0
     write(tmp_path / "results_m_retrieve_f16_m2time.jsonl", [rec(0, {"gold": 2, "matched": 0, "extra": 0}, "text")])
     md = br.time_markdown(br.build(tmp_path)["time"])
     assert "Incomplete" in md and "m S6 text: 1/3" in md

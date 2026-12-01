@@ -144,6 +144,8 @@ nlohmann::json bench_record(const BenchTask& t, const AskResult& r, const Index&
         {"injection_shown", t.injection_line ? nlohmann::json(contains(r.shown, *t.injection_line)) : nlohmann::json(nullptr)},
         {"lookup_answer", lookup_answer(r, idx)},
         {"time_match", std::string(to_string(r.time_match))},
+        {"question_time_on", r.question_time_on},
+        {"question_time", j["question_time"]},
         {"time_eval", time_eval(t, r, idx)},
         {"timings", j["timings"]},
     };
@@ -224,6 +226,9 @@ nlohmann::json reverify_record(const BenchTask& t, const nlohmann::json& old) {
     }
     auto out = bench_record(t, r, idx, kv, unparsed, structured);
     out["timings"] = old.value("timings", nlohmann::json(nullptr));
+    // the recorded query already holds the question's range, if the run applied it
+    out["question_time_on"] = old.value("question_time_on", false);
+    out["question_time"] = old.value("question_time", nlohmann::json(nullptr));
     out["reverified"] = true;
     if (old.contains("verdict") && !old["verdict"].is_null()) out["verdict_before"] = old["verdict"];
     if (old.contains("retrieved_total") && old["retrieved_total"] != out["retrieved_total"])
