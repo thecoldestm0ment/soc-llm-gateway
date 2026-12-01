@@ -2,6 +2,8 @@
 
 #include <algorithm>
 
+#include "socgw/ip_range.hpp"
+
 namespace socgw {
 
 namespace {
@@ -29,15 +31,25 @@ std::string as_string(const nlohmann::json& v, std::string_view what) {
     return v.get<std::string>();
 }
 
+constexpr Op kOps[] = {Op::eq, Op::ne, Op::in, Op::not_in, Op::prefix, Op::contains, Op::cidr, Op::not_cidr};
+
+std::string op_list() {
+    std::string s;
+    for (Op o : kOps) s += (s.empty() ? "" : ", ") + std::string(to_string(o));
+    return s;
+}
+
 Op parse_op(const std::string& s) {
-    if (s == "eq") return Op::eq;
-    if (s == "prefix") return Op::prefix;
-    if (s == "contains") return Op::contains;
-    if (s == "in") return Op::in;
-    throw QueryError("unknown op \"" + s + "\" (eq, prefix, contains, in)");
+    for (Op o : kOps)
+        if (s == to_string(o)) return o;
+    throw QueryError("unknown op \"" + s + "\" (" + op_list() + ")");
 }
 
 }  // namespace
+
+bool single_value(Op op) { return op == Op::eq || op == Op::ne || op == Op::prefix || op == Op::contains; }
+
+bool is_ip_field(std::string_view field) { return field == "source.ip" || field == "destination.ip"; }
 
 const std::vector<std::string_view>& query_fields() {
     // no @timestamp: times go in "time" (M3 run: Llama put both ends of a range in an
@@ -66,9 +78,13 @@ const std::vector<std::string_view>& answer_fields() {
 std::string_view to_string(Op op) {
     switch (op) {
         case Op::eq: return "eq";
+        case Op::ne: return "ne";
+        case Op::in: return "in";
+        case Op::not_in: return "not_in";
         case Op::prefix: return "prefix";
         case Op::contains: return "contains";
-        case Op::in: return "in";
+        case Op::cidr: return "cidr";
+        case Op::not_cidr: return "not_cidr";
     }
     return "?";
 }
@@ -79,7 +95,11 @@ const nlohmann::json& query_json_schema() {
             {"type", "object"},
             {"properties",
              {{"field", {{"type", "string"}, {"enum", enum_of(query_fields())}}},
-              {"op", {{"type", "string"}, {"enum", {"eq", "prefix", "contains", "in"}}}},
+              {"op", {{"type", "string"}, {"enum", [] {
+                          auto a = nlohmann::json::array();
+                          for (Op o : kOps) a.push_back(std::string(to_string(o)));
+                          return a;
+                      }()}}},
               {"values",
                {{"type", "array"}, {"items", {{"type", "string"}}}, {"minItems", 1}, {"maxItems", kMaxValues}}}}},
             {"required", {"field", "op", "values"}},
@@ -163,10 +183,23 @@ Query parse_query(const nlohmann::json& j, TimeMatch tm) {
             const auto& vals = item["values"];
             if (!vals.is_array() || vals.empty()) throw QueryError("values must be a non-empty array");
             if (vals.size() > kMaxValues) throw QueryError("at most " + std::to_string(kMaxValues) + " values");
-            if (flt.op != Op::in && vals.size() != 1)
+            if (single_value(flt.op) && vals.size() != 1)
                 throw QueryError(std::string("op ") + std::string(to_string(flt.op)) + " takes exactly one value");
             for (const auto& v : vals) flt.values.push_back(as_string(v, "a value"));
-            if (tm == TimeMatch::normalized && (flt.op == Op::eq || flt.op == Op::in) && is_time_field(flt.field))
+            if (flt.op == Op::cidr || flt.op == Op::not_cidr) {
+                if (!is_ip_field(flt.field))
+                    throw QueryError(std::string("op ") + std::string(to_string(flt.op)) +
+                                     " works on IP fields only (source.ip, destination.ip), not " + flt.field);
+                for (const auto& v : flt.values) {
+                    std::string why;
+                    if (!parse_ip_range(v, &why)) {
+                        const std::string shown = v.size() > 60 ? v.substr(0, 60) + "..." : v;
+                        throw QueryError(flt.field + " \"" + shown + "\": " + why);
+                    }
+                }
+            }
+            if (tm == TimeMatch::normalized && is_time_field(flt.field) &&
+                (flt.op == Op::eq || flt.op == Op::in || flt.op == Op::ne || flt.op == Op::not_in))
                 for (const auto& v : flt.values) read_time_value(flt.field, v);  // throws with the reason
             q.filters.push_back(std::move(flt));
         }

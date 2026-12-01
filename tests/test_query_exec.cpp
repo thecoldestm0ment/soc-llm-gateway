@@ -1,6 +1,7 @@
 #include <doctest/doctest.h>
 
 #include "fixtures.hpp"
+#include "socgw/ip_range.hpp"
 #include "socgw/query_exec.hpp"
 #include "socgw/sysmon_line.hpp"
 
@@ -62,4 +63,70 @@ TEST_CASE("hash_eq_ignores_case") {
     auto idx = fixture_index();
     CHECK(run_query(idx, q({{"process.hash.sha256", Op::eq, {fx::SHA256_A}}})).ids == Ids{0});
     CHECK(run_query(idx, q({{"process.hash.sha256", Op::eq, {fx::lower(fx::SHA256_A)}}})).ids == Ids{0});
+}
+
+namespace {
+Event net(uint32_t id, std::string dst) {
+    Fields f = {{"SystemTime", "2019-03-12 11:00:0" + std::to_string(id) + ".000"}, {"EventID", "3"},
+                {"Computer", "WS-01"}, {"Image", R"(C:\Windows\System32\svchost.exe)"}, {"SourceIp", "10.0.0.5"}};
+    if (!dst.empty()) f.push_back({"DestinationIp", dst});
+    return make_event_from_sysmon(id, id, "net " + std::to_string(id), f);
+}
+
+Index net_index() {
+    std::vector<Event> e;
+    e.push_back(net(0, "10.1.2.3"));        // inside 10/8
+    e.push_back(net(1, "198.51.100.23"));   // outside
+    e.push_back(net(2, ""));                // no destination.ip
+    e.push_back(net(3, "999.1.1.1"));       // not an IP
+    e.push_back(net(4, "2001:db8::1"));     // IPv6
+    e.push_back(net(5, "192.168.1.1"));     // outside 10/8, inside 192.168/16
+    return Index::build(std::move(e));
+}
+}  // namespace
+
+TEST_CASE("cidr_and_not_cidr") {
+    const auto idx = net_index();
+    CHECK(run_query(idx, q({{"destination.ip", Op::cidr, {"10.0.0.0/8"}}})).ids == Ids{0});
+    // a missing field and a non-IP value match neither
+    CHECK(run_query(idx, q({{"destination.ip", Op::not_cidr, {"10.0.0.0/8"}}})).ids == Ids{1, 4, 5});
+    CHECK(run_query(idx, q({{"destination.ip", Op::not_cidr, {"10.0.0.0/8", "192.168.0.0/16"}}})).ids == Ids{1, 4});
+    CHECK(run_query(idx, q({{"destination.ip", Op::cidr, {"2001:db8::/32"}}})).ids == Ids{4});
+    CHECK(run_query(idx, q({{"destination.ip", Op::cidr, {"198.51.100.23"}}})).ids == Ids{1});  // one address
+    CHECK(run_query(idx, q({{"destination.ip", Op::cidr, {"0.0.0.0/0"}}})).ids == Ids{0, 1, 5});  // IPv4 only
+    // with other filters
+    CHECK(run_query(idx, q({{"event.code", Op::eq, {"3"}}, {"destination.ip", Op::not_cidr, {"10.0.0.0/8"}}})).ids == Ids{1, 4, 5});
+}
+
+TEST_CASE("ne_and_not_in_need_the_field") {
+    const auto idx = net_index();
+    // the complement of eq among events that have the field
+    CHECK(run_query(idx, q({{"destination.ip", Op::ne, {"10.1.2.3"}}})).ids == Ids{1, 3, 4, 5});
+    CHECK(run_query(idx, q({{"destination.ip", Op::not_in, {"10.1.2.3", "192.168.1.1"}}})).ids == Ids{1, 3, 4});
+    // IP fields compare ignoring case, as eq does
+    CHECK(run_query(idx, q({{"destination.ip", Op::ne, {"2001:DB8::1"}}})).ids == Ids{0, 1, 3, 5});
+    auto fixture = fixture_index();
+    CHECK(run_query(fixture, q({{"process.pid", Op::ne, {"4242"}}})).ids == Ids{2, 3});
+    CHECK(run_query(fixture, q({{"process.pid", Op::not_in, {"4242", "5000"}}})).ids.empty());
+}
+
+TEST_CASE("ip_ranges_parse_and_match") {
+    std::string why;
+    const auto r = parse_ip_range("10.1.0.0/8", &why);
+    REQUIRE(r);
+    CHECK(r->bits == 8);
+    CHECK(r->net.bytes[1] == 0);  // host bits cleared
+    CHECK(ip_in_range(*parse_ip("10.255.0.1"), *r));
+    CHECK_FALSE(ip_in_range(*parse_ip("11.0.0.1"), *r));
+    CHECK(ip_in_range(*parse_ip("172.16.5.4"), *parse_ip_range("172.16.0.0/12")));
+    CHECK_FALSE(ip_in_range(*parse_ip("172.32.0.1"), *parse_ip_range("172.16.0.0/12")));
+    CHECK(ip_in_range(*parse_ip("fd12::5"), *parse_ip_range("fd00::/8")));
+    CHECK_FALSE(ip_in_range(*parse_ip("10.0.0.1"), *parse_ip_range("::/0")));  // families differ
+    CHECK_FALSE(parse_ip_range("10.0.0.0/", &why));
+    CHECK_FALSE(parse_ip_range("10.0.0.0/8x", &why));
+    CHECK_FALSE(parse_ip_range("fd00::/129", &why));
+    CHECK(why.find("0-128") != std::string::npos);
+    CHECK_FALSE(parse_ip(" 10.0.0.1"));
+    CHECK_FALSE(parse_ip("10.0.0.1.5"));
+    CHECK_FALSE(parse_ip("fe80::1%eth0"));
 }

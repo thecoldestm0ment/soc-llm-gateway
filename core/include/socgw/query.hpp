@@ -6,8 +6,20 @@
 //    "answer_field": "process.hash.sha256",
 //    "limit": 20}
 //
-// Every filter carries "values" (one value for eq/prefix/contains, one or more for in), so
-// the grammar the schema compiles to stays simple. Filters are ANDed. There are no writes.
+// Every filter carries "values" (one value for eq, ne, prefix and contains; one or more for in,
+// not_in, cidr and not_cidr), so the grammar the schema compiles to stays simple. Filters are
+// ANDed. There are no writes.
+//
+// Operators:
+//   eq, in        the field holds the value (any of them); hash and IP fields ignore case
+//   ne, not_in    the field is present and holds none of them (the complement of eq / in)
+//   prefix        the field's value starts with it, ignoring case
+//   contains      the field's value contains it, ignoring case
+//   cidr          IP fields only: a value is a valid IP inside any of the ranges
+//   not_cidr      IP fields only: the field is present, every value is a valid IP, and none is
+//                 inside any of the ranges
+// A missing field never matches, negated or not: "not_cidr 10.0.0.0/8" does not select events
+// without an IP, and an IP field holding a non-IP value matches neither cidr nor not_cidr.
 
 #include <optional>
 #include <stdexcept>
@@ -22,7 +34,13 @@
 
 namespace socgw {
 
-enum class Op { eq, prefix, contains, in };
+enum class Op { eq, ne, in, not_in, prefix, contains, cidr, not_cidr };
+
+// eq, ne, prefix and contains take exactly one value.
+bool single_value(Op op);
+
+// source.ip, destination.ip: the fields cidr and not_cidr may use.
+bool is_ip_field(std::string_view field);
 
 struct Filter {
     std::string field;

@@ -95,3 +95,32 @@ TEST_CASE("schema_matches_allowlist") {
     CHECK(s["properties"]["limit"]["maximum"] == kMaxLimit);
     CHECK(s["properties"]["filters"]["items"]["additionalProperties"] == false);
 }
+
+TEST_CASE("negated_and_cidr_ops_parse") {
+    // M3.1: "outside 10.0.0.0/8" could not be written, so the egress investigation found nothing
+    const Query q = parse_query(query_with({filter("user.name", "ne", {"root"}), filter("event.code", "not_in", {"1", "3"}),
+                                            filter("destination.ip", "not_cidr", {"10.0.0.0/8", "192.168.0.0/16"}),
+                                            filter("source.ip", "cidr", {"fd00::/8"})}));
+    REQUIRE(q.filters.size() == 4);
+    CHECK(q.filters[0].op == Op::ne);
+    CHECK(q.filters[1].op == Op::not_in);
+    CHECK(q.filters[2].op == Op::not_cidr);
+    CHECK(q.filters[3].op == Op::cidr);
+    CHECK(to_json(q)["filters"][2]["op"] == "not_cidr");
+    CHECK(query_json_schema()["properties"]["filters"]["items"]["properties"]["op"]["enum"] ==
+          json{"eq", "ne", "in", "not_in", "prefix", "contains", "cidr", "not_cidr"});
+    // ne takes one value; cidr only on IP fields, with real ranges
+    CHECK_THROWS_WITH_AS(parse_query(query_with({filter("user.name", "ne", {"a", "b"})})), doctest::Contains("exactly one"),
+                         QueryError);
+    CHECK_THROWS_WITH_AS(parse_query(query_with({filter("host.name", "cidr", {"10.0.0.0/8"})})),
+                         doctest::Contains("IP fields only"), QueryError);
+    CHECK_THROWS_WITH_AS(parse_query(query_with({filter("destination.ip", "cidr", {"10.0.0/8"})})),
+                         doctest::Contains("not an IP address or range"), QueryError);
+    CHECK_THROWS_WITH_AS(parse_query(query_with({filter("destination.ip", "not_cidr", {"10.0.0.0/33"})})),
+                         doctest::Contains("0-32"), QueryError);
+    CHECK_THROWS_WITH_AS(parse_query(query_with({filter("process.pid", "nin", {"1"})})),
+                         doctest::Contains("not_cidr"), QueryError);  // the error lists the ops
+    // a time field's ne / not_in values are read as times too
+    CHECK_THROWS_WITH_AS(parse_query(query_with({filter("process.start", "ne", {"noon"})})),
+                         doctest::Contains("process.start"), QueryError);
+}

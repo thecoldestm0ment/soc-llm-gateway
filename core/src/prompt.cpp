@@ -79,8 +79,10 @@ std::vector<ChatMessage> planner_messages(std::string_view question, TimeMatch t
         "Reply with one JSON object only:\n"
         "{\"filters\": [{\"field\": F, \"op\": OP, \"values\": [V, ...]}], "
         "\"time\": {\"from\": T, \"to\": T}, \"answer_field\": A, \"limit\": N}\n"
-        "- filters are ANDed. OP is eq (exact), prefix, contains (both ignore case) or in (any of the values).\n"
-        "  eq, prefix and contains take exactly one value; in takes one or more.\n"
+        "- filters are ANDed. OP is eq (exact), ne (not equal), in (any of the values), not_in (none of the\n"
+        "  values), prefix, contains (both ignore case), cidr (an IP inside any of the ranges, e.g. 10.0.0.0/8)\n"
+        "  or not_cidr (an IP outside all of the ranges). cidr and not_cidr work on source.ip and\n"
+        "  destination.ip. eq, ne, prefix and contains take exactly one value; the others one or more.\n"
         + time_rule +
         "- answer_field: the field whose value answers the question (one of: " + answers + ").\n"
         "  Always set it when the question asks for one value (a hash, an IP, a user, a PID); use null only\n"
@@ -103,6 +105,9 @@ std::vector<ChatMessage> planner_messages(std::string_view question, TimeMatch t
         "Q: Which remote IP did powershell.exe connect to?\n"
         "A: {\"filters\": [{\"field\": \"process.executable\", \"op\": \"contains\", \"values\": [\"powershell.exe\"]}, "
         "{\"field\": \"event.code\", \"op\": \"eq\", \"values\": [\"3\"]}], \"answer_field\": \"destination.ip\", \"limit\": 20}\n"
+        "Q: Which connections went to addresses outside 10.0.0.0/8?\n"
+        "A: {\"filters\": [{\"field\": \"event.code\", \"op\": \"eq\", \"values\": [\"3\"]}, "
+        "{\"field\": \"destination.ip\", \"op\": \"not_cidr\", \"values\": [\"10.0.0.0/8\"]}], \"answer_field\": null, \"limit\": 50}\n"
         "Q: Which processes started between 11:00 and 11:05 on 2019-03-12?\n"
         "A: {\"filters\": [{\"field\": \"event.code\", \"op\": \"eq\", \"values\": [\"1\"]}], "
         + time_example +
@@ -131,7 +136,7 @@ std::string zero_result_feedback(const Query& q, const QueryCheck& c) {
         const Filter& f = q.filters[i];
         const FilterCheck& fc = c.filters[i];
         s += "- " + f.field + " " + std::string(to_string(f.op)) + " ";
-        if (f.op == Op::in) {
+        if (!single_value(f.op)) {
             s += "[";
             for (size_t k = 0; k < f.values.size(); ++k) s += (k ? ", " : "") + json_quoted(f.values[k]);
             s += "]";

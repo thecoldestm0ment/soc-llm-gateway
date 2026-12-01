@@ -54,7 +54,7 @@ TEST_CASE("planner_examples_are_valid_queries") {
         CHECK_NOTHROW(parse_query(nlohmann::json::parse(json_text)));
         ++examples;
     }
-    CHECK(examples == 4);
+    CHECK(examples == 5);  // the fifth uses not_cidr (outside 10.0.0.0/8)
 }
 
 TEST_CASE("reasoner_tags_lines_with_ids") {

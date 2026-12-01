@@ -12,6 +12,7 @@ add_library(socgw_core
   src/gateway.cpp
   src/ssh_line.cpp
   src/log_time.cpp
+  src/ip_range.cpp
   src/report.cpp
   src/investigate.cpp
 )
