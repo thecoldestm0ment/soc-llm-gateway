@@ -45,7 +45,14 @@ struct ReportLimits {
     size_t ioc_rows = 100;
     size_t users_per_row = 5;   // user names named in a login_failure row
     size_t text_chars = 240;    // a row's text is cut here: log values are attacker-controlled
+    bool other_events = false;  // also rows (kind "other") for events of no timeline kind, grouped by
+                                // host, event.code and event.action (Task 6 search results)
 };
+
+// The timeline rows of these events (see Report::timeline), sorted by first time and capped per
+// kind; `cut` (if given) gets the rows over the cap per kind.
+std::vector<EvidenceRow> timeline_rows(const Index& idx, std::span<const uint32_t> ids, const ReportLimits& lim,
+                                       std::vector<std::pair<std::string, size_t>>* cut = nullptr);
 
 struct IocRow {
     std::string value;                // lowercase
@@ -78,6 +85,7 @@ Report build_report(const Index& idx, const ReportScope& scope, const ReportLimi
 struct GroupResult {
     std::string field;
     std::vector<EvidenceRow> rows;
+    std::vector<std::string> values;  // each row's value as the log first spells it
     size_t groups_total = 0;        // values before the cut to `top`
     size_t events_total = 0;        // events the query selects
     size_t events_without_field = 0;
@@ -133,9 +141,12 @@ struct SummaryOptions {
 Fact check_fact(const Index& idx, std::span<const EvidenceRow> rows, std::string text, std::vector<size_t> cited,
                 std::optional<int64_t> count);
 
-// The prompt: rows "[R#n] first~last xcount kind: text" inside <rows> as data, as many as fit in
-// max_chars; `given` is how many.
-std::vector<ChatMessage> report_messages(const Report& report, std::span<const EvidenceRow> rows, size_t max_chars,
+// The rows as the prompt shows them: "[R#n] first~last xcount kind: text", the block's own tags
+// escaped (n from `first_number`). As many as fit in max_chars; `given` is how many.
+std::string render_rows(std::span<const EvidenceRow> rows, size_t max_chars, size_t& given, size_t first_number = 1);
+
+// The prompt: `header` (e.g. "Report window: ... to ...."), then the rows inside <rows> as data.
+std::vector<ChatMessage> report_messages(std::string_view header, std::span<const EvidenceRow> rows, size_t max_chars,
                                          size_t& given);
 nlohmann::json report_summary_schema(size_t rows_given);
 
@@ -143,7 +154,12 @@ nlohmann::json report_summary_schema(size_t rows_given);
 // outside 1..rows.size(), is not parsed (raw kept, nothing checked).
 ReportSummary parse_summary(std::string_view content, const Index& idx, std::span<const EvidenceRow> rows);
 
-// One LLM call over the report's timeline. LLM failures do not throw: they are in `error`.
+// One LLM call that writes facts, hypotheses and open questions over `rows`, then checks the facts.
+// No rows: no call. LLM failures do not throw: they are in `error`.
+ReportSummary summarize_rows(Llm& llm, const Index& idx, std::span<const EvidenceRow> rows, std::string_view header,
+                             const SummaryOptions& opt = {});
+
+// summarize_rows over the report's timeline, with the report window as the header.
 ReportSummary summarize_report(Llm& llm, const Index& idx, const Report& report, const SummaryOptions& opt = {});
 
 nlohmann::json to_json(const Report& r);

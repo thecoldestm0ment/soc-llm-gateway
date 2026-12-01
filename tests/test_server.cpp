@@ -152,6 +152,46 @@ TEST_CASE("report_route_rejects_bad_input") {
     CHECK_FALSE(j["summary"]["error"].get<std::string>().empty());
 }
 
+TEST_CASE("investigate_route") {
+    auto idx = index_of(fx::doc_lines());
+    const std::string by_pid = json{{"tool", "group_by"},
+                                    {"filters", {{{"field", "event.code"}, {"op", "eq"}, {"values", {"1"}}}}},
+                                    {"time", nullptr},
+                                    {"field", "process.executable"},
+                                    {"why", "x"}}
+                                   .dump();
+    const std::string finish = json{{"tool", "finish"}, {"filters", json::array()}, {"time", nullptr}, {"field", nullptr}, {"why", "x"}}.dump();
+    fx::FakeLlm llm({by_pid, finish, json{{"facts", {{{"text", "Two programs started."}, {"rows", {1, 2}}, {"count", 2}}}},
+                                          {"hypotheses", json::array()},
+                                          {"unknowns", json::array()}}
+                                         .dump()});
+    fx::HttpFake srv([&](httplib::Server& s) { add_routes(s, llm, idx, AskOptions{}); });
+    httplib::Client c(srv.url());
+    auto res = c.Post("/investigate", json{{"goal", "What ran?"}, {"from", "2019-03-12"}, {"to", "2019-03-12"}}.dump(),
+                      "application/json");
+    REQUIRE(res);
+    REQUIRE(res->status == 200);
+    const auto j = json::parse(res->body);
+    CHECK(j["stop"] == "finish");
+    CHECK(j["steps"].size() == 2);
+    CHECK(j["evidence"].size() == 2);  // cmd.exe and powershell.exe
+    CHECK(j["summary"]["facts"][0]["ok"] == true);
+    for (const json& bad : {json{{"goal", ""}}, json{{"goal", "g"}, {"from", "2019-03-12"}},
+                            json{{"goal", "g"}, {"max_steps", 99}}, json{{"goal", "g"}, {"playbook", "x"}},
+                            json{{"goal", "g"}, {"from", "yesterday"}, {"to", "today"}}}) {
+        auto r = c.Post("/investigate", bad.dump(), "application/json");
+        REQUIRE(r);
+        CHECK(r->status == 400);
+    }
+    fx::FakeLlm none;
+    fx::HttpFake srv2([&](httplib::Server& s) { add_routes(s, none, idx, AskOptions{}); });
+    httplib::Client c2(srv2.url());
+    auto pb = c2.Post("/investigate", json{{"goal", "auth"}, {"playbook", "auth"}}.dump(), "application/json");
+    REQUIRE(pb);
+    CHECK(pb->status == 200);
+    CHECK(json::parse(pb->body)["mode"] == "playbook:auth");
+}
+
 TEST_CASE("report_page_is_served") {
     auto idx = index_of(fx::doc_lines());
     fx::FakeLlm llm;

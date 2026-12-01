@@ -13,6 +13,7 @@ add_library(socgw_core
   src/ssh_line.cpp
   src/log_time.cpp
   src/report.cpp
+  src/investigate.cpp
 )
 target_include_directories(socgw_core PUBLIC ${CMAKE_CURRENT_SOURCE_DIR}/include)
 target_link_libraries(socgw_core PUBLIC socgw_third_party PRIVATE socgw_httplib)

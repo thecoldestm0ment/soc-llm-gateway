@@ -34,6 +34,10 @@ add_executable(socgw-reverify reverify_main.cpp)
 target_link_libraries(socgw-reverify PRIVATE socgw_bench_lib)
 target_compile_options(socgw-reverify PRIVATE -Wall -Wextra -Wpedantic)
 
+add_executable(socgw-investigate investigate_main.cpp)
+target_link_libraries(socgw-investigate PRIVATE socgw_server_lib)
+target_compile_options(socgw-investigate PRIVATE -Wall -Wextra -Wpedantic)
+
 add_executable(socgw-server server_main.cpp)
 target_link_libraries(socgw-server PRIVATE socgw_server_lib)
 target_compile_options(socgw-server PRIVATE -Wall -Wextra -Wpedantic)

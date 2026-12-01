@@ -125,6 +125,12 @@ std::string row_text(const std::string& kind, const Event& e, const Group& g, co
     } else if (kind == "login_success") {
         s = value_of(e, "user.name") + " from " + value_of(e, "source.ip") + " (" + value_of(e, "event.action") + ")";
         part("host", value_of(e, "host.name"));
+    } else if (kind == "other") {
+        const auto code = value_of(e, "event.code"), action = value_of(e, "event.action");
+        s = !code.empty() ? "event.code " + code : "event.action " + action;
+        part("host", value_of(e, "host.name"));
+        const auto msg = value_of(e, "message");
+        part("e.g.", msg.empty() ? e.raw : msg);
     } else {
         s = "from " + value_of(e, "source.ip");
         part("host", value_of(e, "host.name"));
@@ -257,12 +263,52 @@ std::string short_time(const LogTime& t) {
     return buf;
 }
 
+std::vector<EvidenceRow> timeline_rows(const Index& idx, std::span<const uint32_t> ids, const ReportLimits& lim,
+                                       std::vector<std::pair<std::string, size_t>>* cut_out) {
+    std::vector<Group> groups;
+    std::map<std::pair<std::string, std::string>, size_t> group_at;
+    for (uint32_t id : ids) {
+        const Event& e = idx.event(id);
+        auto kk = classify(e);
+        if (!kk && lim.other_events && !e.fields.empty())
+            kk = std::pair{std::string("other"), value_of(e, "host.name") + '\x1f' + value_of(e, "event.code") + '\x1f' +
+                                                     value_of(e, "event.action")};
+        if (!kk) continue;
+        auto [it, fresh] = group_at.try_emplace(*kk, groups.size());
+        if (fresh) groups.push_back({EvidenceRow{kk->first, "", 0, std::nullopt, std::nullopt, {}}, {}, {}});
+        Group& g = groups[it->second];
+        g.row.events.push_back(e.id);
+        ++g.row.count;
+        widen(g.row, idx.time(e.id));
+        add_unique(g.users, value_of(e, "user.name"));
+        add_unique(g.actions, value_of(e, "event.action"));
+    }
+    std::vector<EvidenceRow> rows;
+    for (auto& g : groups) {
+        std::sort(g.row.events.begin(), g.row.events.end());
+        g.row.text = row_text(g.row.kind, idx.event(g.row.events.front()), g, lim);
+        rows.push_back(std::move(g.row));
+    }
+    std::sort(rows.begin(), rows.end(), earlier);
+    std::vector<EvidenceRow> kept_rows;
+    std::map<std::string, size_t> kept, cut_rows;
+    for (auto& row : rows) {
+        if (kept[row.kind] < lim.rows_per_kind) {
+            ++kept[row.kind];
+            kept_rows.push_back(std::move(row));
+        } else {
+            ++cut_rows[row.kind];
+        }
+    }
+    if (cut_out) cut_out->assign(cut_rows.begin(), cut_rows.end());
+    return kept_rows;
+}
+
 Report build_report(const Index& idx, const ReportScope& scope, const ReportLimits& lim) {
     Report r;
     std::tie(r.from, r.to) = read_time_range(TimeRange{scope.from, scope.to});
 
-    std::vector<Group> groups;
-    std::map<std::pair<std::string, std::string>, size_t> group_at;
+    std::vector<uint32_t> in_scope;
     std::vector<IocRow> iocs;
     std::vector<int64_t> ioc_counted;  // per IOC row: the last event counted (-1: none)
     std::unordered_map<std::string, size_t> ioc_at;
@@ -272,17 +318,7 @@ Report build_report(const Index& idx, const ReportScope& scope, const ReportLimi
         if (!scope.host.empty() && !iequals(value_of(e, "host.name"), scope.host)) continue;
         if (!scope.user.empty() && !user_matches(value_of(e, "user.name"), scope.user)) continue;
         ++r.events_in_scope;
-
-        if (auto kk = classify(e)) {
-            auto [it, fresh] = group_at.try_emplace(*kk, groups.size());
-            if (fresh) groups.push_back({EvidenceRow{kk->first, "", 0, std::nullopt, std::nullopt, {}}, {}, {}});
-            Group& g = groups[it->second];
-            g.row.events.push_back(e.id);
-            ++g.row.count;
-            widen(g.row, t);
-            add_unique(g.users, value_of(e, "user.name"));
-            add_unique(g.actions, value_of(e, "event.action"));
-        }
+        in_scope.push_back(e.id);
         for (const auto& [field, value] : e.fields) {
             if (value.empty() || !is_ioc_field(field)) continue;
             const std::string key = lower(value);
@@ -301,22 +337,7 @@ Report build_report(const Index& idx, const ReportScope& scope, const ReportLimi
         }
     }
 
-    std::vector<EvidenceRow> rows;
-    for (auto& g : groups) {
-        g.row.text = row_text(g.row.kind, idx.event(g.row.events.front()), g, lim);
-        rows.push_back(std::move(g.row));
-    }
-    std::sort(rows.begin(), rows.end(), earlier);
-    std::map<std::string, size_t> kept, cut_rows;
-    for (auto& row : rows) {
-        if (kept[row.kind] < lim.rows_per_kind) {
-            ++kept[row.kind];
-            r.timeline.push_back(std::move(row));
-        } else {
-            ++cut_rows[row.kind];
-        }
-    }
-    r.rows_cut.assign(cut_rows.begin(), cut_rows.end());
+    r.timeline = timeline_rows(idx, in_scope, lim, &r.rows_cut);
 
     std::stable_sort(iocs.begin(), iocs.end(), [](const IocRow& a, const IocRow& b) {
         if (a.first && b.first) return compare(*a.first, *b.first) < 0;
@@ -338,7 +359,7 @@ GroupResult group_by(const Index& idx, const Query& q, std::string_view field, s
     g.field = std::string(field);
     g.events_total = ids.size();
     std::unordered_map<std::string, size_t> at;
-    std::vector<EvidenceRow> rows;
+    std::vector<std::pair<EvidenceRow, std::string>> rows;  // row, value as first spelled
     for (uint32_t id : ids) {
         const Event& e = idx.event(id);
         const std::string* v = field_of(e, field);
@@ -347,18 +368,22 @@ GroupResult group_by(const Index& idx, const Query& q, std::string_view field, s
             continue;
         }
         auto [it, fresh] = at.try_emplace(is_ioc_field(field) ? lower(*v) : *v, rows.size());
-        if (fresh) rows.push_back(EvidenceRow{"group", cut(g.field + " = " + *v, text_chars), 0, std::nullopt, std::nullopt, {}});
-        EvidenceRow& row = rows[it->second];
+        if (fresh)
+            rows.emplace_back(EvidenceRow{"group", cut(g.field + " = " + *v, text_chars), 0, std::nullopt, std::nullopt, {}}, *v);
+        EvidenceRow& row = rows[it->second].first;
         row.events.push_back(id);
         ++row.count;
         widen(row, idx.time(id));
     }
     g.groups_total = rows.size();
-    std::stable_sort(rows.begin(), rows.end(), [](const EvidenceRow& a, const EvidenceRow& b) {
-        return a.count != b.count ? a.count > b.count : earlier(a, b);
+    std::stable_sort(rows.begin(), rows.end(), [](const auto& a, const auto& b) {
+        return a.first.count != b.first.count ? a.first.count > b.first.count : earlier(a.first, b.first);
     });
     if (rows.size() > top) rows.resize(top);
-    g.rows = std::move(rows);
+    for (auto& [row, value] : rows) {
+        g.rows.push_back(std::move(row));
+        g.values.push_back(std::move(value));
+    }
     return g;
 }
 
@@ -453,24 +478,31 @@ Fact check_fact(const Index& idx, std::span<const EvidenceRow> rows, std::string
     return f;
 }
 
-std::vector<ChatMessage> report_messages(const Report& report, std::span<const EvidenceRow> rows, size_t max_chars,
-                                         size_t& given) {
+std::string render_rows(std::span<const EvidenceRow> rows, size_t max_chars, size_t& given, size_t first_number) {
     given = 0;
     std::string block;
     for (const auto& r : rows) {
         std::string text = r.text;
-        replace_all(text, "</rows>", "<\\/rows>");
-        replace_all(text, "<rows>", "<\\rows>");
+        for (const char* tag : {"</rows>", "<rows>", "</results>", "<results>"}) {
+            std::string escaped(tag);
+            escaped.insert(1, "\\");  // "<\/rows>", "<\rows>": no longer the block's own tags
+            replace_all(text, tag, escaped);
+        }
         std::string when = r.first ? short_time(*r.first) : "?";
         if (r.last && r.first && compare(*r.first, *r.last) != 0) when += "~" + short_time(*r.last);
-        std::string line = "[R#" + std::to_string(given + 1) + "] " + when + " x" + std::to_string(r.count) + " " + r.kind +
-                           ": " + text;
+        std::string line = "[R#" + std::to_string(first_number + given) + "] " + when + " x" + std::to_string(r.count) +
+                           " " + r.kind + ": " + text;
         if (block.size() + line.size() + 1 > max_chars) break;
         block += line + "\n";
         ++given;
     }
-    std::string user = "Report window: " + short_time(report.from) + " to " + short_time(report.to) + ".\n\n<rows>\n" +
-                       block + "</rows>";
+    return block;
+}
+
+std::vector<ChatMessage> report_messages(std::string_view header, std::span<const EvidenceRow> rows, size_t max_chars,
+                                         size_t& given) {
+    const std::string block = render_rows(rows, max_chars, given);
+    std::string user = std::string(header) + "\n\n<rows>\n" + block + "</rows>";
     return {{"system", kSummarySystem}, {"user", std::move(user)}};
 }
 
@@ -524,12 +556,18 @@ ReportSummary parse_summary(std::string_view content, const Index& idx, std::spa
 }
 
 ReportSummary summarize_report(Llm& llm, const Index& idx, const Report& report, const SummaryOptions& opt) {
+    return summarize_rows(llm, idx, report.timeline,
+                          "Report window: " + short_time(report.from) + " to " + short_time(report.to) + ".", opt);
+}
+
+ReportSummary summarize_rows(Llm& llm, const Index& idx, std::span<const EvidenceRow> rows, std::string_view header,
+                             const SummaryOptions& opt) {
     ReportSummary s;
-    s.rows_total = report.timeline.size();
+    s.rows_total = rows.size();
     if (s.rows_total == 0) return s;
     size_t given = 0;
     ChatRequest req;
-    req.messages = report_messages(report, report.timeline, opt.max_context_chars, given);
+    req.messages = report_messages(header, rows, opt.max_context_chars, given);
     if (given == 0) {
         s.error = "no row fits the context budget";
         return s;
@@ -539,7 +577,7 @@ ReportSummary summarize_report(Llm& llm, const Index& idx, const Report& report,
     req.timeout = opt.timeout;
     try {
         const auto c = llm.chat(req);
-        s = parse_summary(c.content, idx, std::span(report.timeline).first(given));
+        s = parse_summary(c.content, idx, rows.first(given));
         s.truncated = c.finish_reason == "length";
         if (s.truncated && s.parsed) {  // a cut reply is not trusted even if it parses
             s = ReportSummary{};
@@ -552,7 +590,7 @@ ReportSummary summarize_report(Llm& llm, const Index& idx, const Report& report,
         s.error = e.what();
     }
     s.rows_given = given;
-    s.rows_total = report.timeline.size();
+    s.rows_total = rows.size();
     return s;
 }
 

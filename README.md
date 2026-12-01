@@ -177,7 +177,35 @@ caveats and the fixes these results point to: [docs/m2_results.md](docs/m2_resul
 ./build/release/tools/socgw-server --log data/demo/incident.jsonl --llm http://127.0.0.1:8090   # then /report
 ```
 
-All tests pass: 165 C++ test cases under ASan+UBSan and 36 Python tests.
+**Multi-step investigation (M3 Task 6, proof of concept):** `POST /investigate {goal, from?, to?, max_steps?, playbook?}`,
+the Investigate panel on the report page, and `tools/socgw-investigate` for batch runs.
+- **The model picks each next step from what the last one found, and the gateway runs it.**
+  - The tools are `group_by`, `search`, `count` and `finish`, with the query DSL's filters and
+    time, checked as before.
+  - Each result is a table of evidence rows that the gateway builds from fields: cut, and
+    inside `<results>` as data. The model never sees raw log lines.
+- **The gateway controls the loop.**
+  - At most `max_steps` calls (default 4).
+  - A repeated call is refused and not run again; a refused call gets its reason back.
+  - A character budget caps the results.
+  - If the LLM fails, the run keeps what it found.
+  - Every row a step returned is evidence. The findings are written from it and checked like
+    the report's.
+- **A new exposure.** In the loop the planner sees log values (IPs, user names) for the first
+  time. They stay inside a data block, rows are cut, and the model can reply only with a tool
+  call that the gateway validates. The demo log has a user name that is an instruction.
+- **Rule-based baseline.** A fixed authentication playbook runs the same tools without the
+  planner: failures grouped by IP, that IP's logins, the machine with that IP, then the
+  processes there. On the demo log it reaches every part of the story: the brute force, the
+  login, the C2 beacon, the tool, PowerShell and the phishing document.
+- **Scoring.** `tools/investigate_report.py` checks each run's evidence against
+  `data/demo/truth.json` (which parts of the story it found), and reports steps, LLM calls,
+  prompt tokens and time.
+- **Checked locally** with Qwen 2.5 0.5B on CPU. The loop, the refusals and the page work. The
+  0.5B model repeated its first call until the step limit (refused each time), and all its
+  findings were flagged. Runs with the 8B and 12B models on the GPUs come next.
+
+All tests pass: 173 C++ test cases under ASan+UBSan and 38 Python tests.
 
 Fixes after an external review (M2.1):
 - **Field boundaries.** Sysmon events are indexed from their fields with explicit boundaries

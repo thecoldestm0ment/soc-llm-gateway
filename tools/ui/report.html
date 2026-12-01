@@ -30,7 +30,10 @@
   .panel { background: var(--panel); border: 1px solid var(--line); border-radius: 10px; padding: 16px; margin-top: 16px; }
   .grid { display: grid; grid-template-columns: repeat(auto-fit, minmax(200px, 1fr)); gap: 10px; }
   label { font-size: 12px; color: var(--muted); display: block; }
-  input[type=text] { width: 100%; font: inherit; padding: 7px 10px; border: 1px solid var(--line); border-radius: 8px; background: var(--bg); color: var(--text); }
+  input[type=text], input[type=number], textarea, select { font: inherit; padding: 7px 10px; border: 1px solid var(--line); border-radius: 8px; background: var(--bg); color: var(--text); }
+  input[type=text], textarea { width: 100%; }
+  textarea { resize: vertical; min-height: 56px; }
+  .step-err { color: var(--warn); }
   .row { display: flex; gap: 10px; align-items: center; flex-wrap: wrap; margin-top: 12px; }
   button { font: inherit; padding: 7px 12px; border-radius: 8px; border: 1px solid var(--line); background: var(--panel); color: var(--text); cursor: pointer; }
   button.primary { background: var(--accent); border-color: var(--accent); color: #fff; }
@@ -84,6 +87,19 @@
     </form>
   </section>
 
+  <section class="panel">
+    <form id="inv-form">
+      <label for="goal">Investigate: the model picks each search from what the last one found; the gateway runs it and keeps every row as evidence. The window above limits every search.</label>
+      <textarea id="goal" placeholder="e.g. Was there unusual authentication activity on jump01? Find out where it came from." required></textarea>
+      <div class="row">
+        <button class="primary" type="submit" id="inv-go">Investigate</button>
+        <select id="inv-mode"><option value="">LLM picks each step</option><option value="auth">Fixed playbook: authentication</option></select>
+        <label style="font-size:14px;color:var(--text)">steps <input type="number" id="inv-steps" value="4" min="1" max="8" style="width:4.5em"></label>
+        <span class="meta" id="inv-status"></span>
+      </div>
+    </form>
+  </section>
+
   <div id="out"></div>
   <dialog id="dlg"><div class="meta" id="dlg-title"></div><pre id="dlg-body"></pre><button type="button" onclick="this.closest('dialog').close()">Close</button></dialog>
 </main>
@@ -121,14 +137,22 @@ function summaryHtml(s) {
   return h + `</section>`;
 }
 
+const rowsTable = rows => `<div class="scroll"><table><tr><th>#</th><th>time</th><th>×</th><th>kind</th><th>what</th><th>events</th></tr>` +
+  rows.map(row => `<tr id="row-${row.n}"><td>${row.n}</td><td class="mono" style="white-space:nowrap">${esc(when(row))}</td><td>${row.count}</td>
+    <td class="kind k-${esc(row.kind)}">${esc(KIND[row.kind] || row.kind)}</td><td class="mono">${esc(row.text)}</td><td>${events(row.events, row.events_more)}</td></tr>`).join("") + `</table></div>`;
+
+const mdButtons = `<div class="row" style="margin:0"><button type="button" id="md">Download Markdown</button><button type="button" id="copy">Copy Markdown</button></div>`;
+function wireMarkdown(text) {
+  $("md").onclick = () => download(text);
+  $("copy").onclick = async () => { try { await navigator.clipboard.writeText(text); $("status").textContent = "Markdown copied."; } catch { $("status").textContent = "Copy failed; use Download."; } };
+}
+
 function render(j) {
   const r = j.report;
   let h = `<section class="panel"><div class="row" style="margin:0;justify-content:space-between"><div class="meta">${esc(r.from)} to ${esc(r.to)} · ${r.events_in_scope} events in scope · ${r.timeline.length} timeline rows · ${r.iocs.length} IOCs</div>
-    <div class="row" style="margin:0"><button type="button" id="md">Download Markdown</button><button type="button" id="copy">Copy Markdown</button></div></div></section>`;
+    ${mdButtons}</div></section>`;
   h += summaryHtml(j.summary);
-  h += `<section class="panel"><h2>Timeline</h2><div class="scroll"><table><tr><th>#</th><th>time</th><th>×</th><th>kind</th><th>what</th><th>events</th></tr>` +
-    r.timeline.map(row => `<tr id="row-${row.n}"><td>${row.n}</td><td class="mono" style="white-space:nowrap">${esc(when(row))}</td><td>${row.count}</td>
-      <td class="kind k-${esc(row.kind)}">${esc(KIND[row.kind] || row.kind)}</td><td class="mono">${esc(row.text)}</td><td>${events(row.events, row.events_more)}</td></tr>`).join("") + `</table></div>`;
+  h += `<section class="panel"><h2>Timeline</h2>` + rowsTable(r.timeline);
   if (!r.timeline.length) h += `<div class="meta">No process, connection or login events in this window.</div>`;
   if (r.rows_cut.length) h += `<div class="meta">Not shown (over the per-kind cap): ${esc(r.rows_cut.map(c => c.rows + " " + (KIND[c.kind] || c.kind) + " rows").join(", "))}.</div>`;
   h += `</section><section class="panel"><h2>IOCs (hashes and IPs)</h2><div class="scroll"><table><tr><th>value</th><th>type</th><th>fields</th><th>events</th><th>first</th><th>last</th><th>first events</th></tr>` +
@@ -136,15 +160,48 @@ function render(j) {
       <td class="mono">${esc(i.first)}</td><td class="mono">${esc(i.last)}</td><td>${events(i.sample, 0)}</td></tr>`).join("") + `</table></div>`;
   if (r.iocs_cut) h += `<div class="meta">${r.iocs_cut} more IOCs not shown.</div>`;
   $("out").innerHTML = h + `</section>`;
-  $("md").onclick = () => download(markdown(j));
-  $("copy").onclick = async () => { try { await navigator.clipboard.writeText(markdown(j)); $("status").textContent = "Markdown copied."; } catch { $("status").textContent = "Copy failed; use Download."; } };
+  wireMarkdown(markdown(j));
+}
+
+const describe = q => !q ? "" : [...(q.filters || []).map(f => `${f.field} ${f.op} ${f.values.join(", ")}`),
+  ...(q.time ? [`time ${q.time.from} to ${q.time.to}`] : [])].join(" · ");
+
+function stepNote(s) {
+  if (s.error) return `<span class="step-err">refused: ${esc(s.error)}</span>`;
+  if (s.repeats) return `<span class="step-err">same as step ${s.repeats}, not run again</span>`;
+  if (s.tool === "finish") return "finished";
+  return `${s.total} events` + (s.rows ? `, rows ${refs(Array.from({length: s.rows}, (_, k) => s.first_row + k))}` : "");
+}
+
+function renderInvestigation(j) {
+  const STOP = {finish: "the model finished", max_steps: "the step limit was reached", budget: "the result budget was reached",
+                llm_error: "the LLM failed: " + j.error, playbook_done: "the playbook ran"};
+  let h = `<section class="panel"><div class="row" style="margin:0;justify-content:space-between"><div class="meta">${esc(j.mode === "llm" ? "LLM picks each step" : j.mode)} · ${j.steps.length} steps · stopped: ${esc(STOP[j.stop] || j.stop)} · ${j.llm_calls} LLM calls · ${j.prompt_tokens} prompt tokens · ${Math.round(j.total_ms)} ms</div>
+    ${mdButtons}</div></section>`;
+  h += `<section class="panel"><h2>Steps</h2><div class="scroll"><table><tr><th>#</th><th>tool</th><th>why</th><th>query</th><th>result</th></tr>` +
+    j.steps.map(s => `<tr><td>${s.n}</td><td class="mono">${esc(s.tool || "?")}${s.field ? " by " + esc(s.field) : ""}</td><td>${esc(s.why)}</td>
+      <td class="mono">${esc(describe(s.query))}</td><td>${stepNote(s)}</td></tr>`).join("") + `</table></div></section>`;
+  h += summaryHtml(j.summary);
+  h += `<section class="panel"><h2>Evidence (every row the steps returned)</h2>` + rowsTable(j.evidence) +
+    (j.evidence.length ? "" : `<div class="meta">No rows.</div>`) + `</section>`;
+  $("out").innerHTML = h;
+  wireMarkdown(investigationMarkdown(j));
+}
+
+function investigationMarkdown(j) {
+  let m = `# Investigation\n\nGoal: ${j.goal}\nMode: ${j.mode}. Stopped: ${j.stop}. ${j.llm_calls} LLM calls, ${j.prompt_tokens} prompt tokens.\n` +
+    `The gateway ran every step and kept the rows it returned as evidence; facts marked "checked" had their IOCs, names, counts and times matched to the rows they cite.\n`;
+  m += `\n## Steps\n\n| # | tool | why | query | result |\n| --- | --- | --- | --- | --- |\n` +
+    j.steps.map(s => `| ${s.n} | ${s.tool}${s.field ? " by " + s.field : ""} | ${cell(s.why)} | ${cell(describe(s.query))} | ${cell(s.error ? "refused: " + s.error : s.repeats ? "repeat of " + s.repeats : s.tool === "finish" ? "finished" : s.total + " events, rows " + (s.rows ? s.first_row + "-" + (s.first_row + s.rows - 1) : "none"))} |`).join("\n") + "\n";
+  m += findingsMarkdown(j.summary);
+  m += `\n## Evidence\n\n| # | time | count | kind | what |\n| --- | --- | --- | --- | --- |\n` +
+    j.evidence.map(x => `| ${x.n} | ${cell(when(x))} | ${x.count} | ${KIND[x.kind] || x.kind} | ${cell(x.text)} |`).join("\n") + "\n";
+  return m;
 }
 
 const cell = s => String(s ?? "").replace(/\|/g, "\\|").replace(/\n/g, " ");
-function markdown(j) {
-  const r = j.report, s = j.summary;
-  let m = `# Incident report\n\nWindow: ${r.from} to ${r.to}. Events in scope: ${r.events_in_scope}.\n` +
-    `Tables come from the index (no LLM). Facts marked "checked" had their IOCs, names, counts and times matched to the rows they cite; other words are not checked, and neither are hypotheses.\n`;
+function findingsMarkdown(s) {
+  let m = "";
   if (s && s.parsed && !s.error) {
     m += `\n## Findings\n\n` + s.facts.map(f => `- ${f.ok ? "[checked]" : "[UNVERIFIED]"} ${f.text} (rows ${f.rows.join(", ")})` +
       f.checks.filter(c => !c.ok).map(c => `\n  - ${c.what}: ${c.reason}`).join("")).join("\n") + "\n";
@@ -154,6 +211,14 @@ function markdown(j) {
   } else if (s) {
     m += `\nNo usable summary${s.error ? ": " + s.error : ""}.\n`;
   }
+  return m;
+}
+
+function markdown(j) {
+  const r = j.report;
+  let m = `# Incident report\n\nWindow: ${r.from} to ${r.to}. Events in scope: ${r.events_in_scope}.\n` +
+    `Tables come from the index (no LLM). Facts marked "checked" had their IOCs, names, counts and times matched to the rows they cite; other words are not checked, and neither are hypotheses.\n`;
+  m += findingsMarkdown(j.summary);
   m += `\n## Timeline\n\n| # | time | count | kind | what | events |\n| --- | --- | --- | --- | --- | --- |\n` +
     r.timeline.map(x => `| ${x.n} | ${cell(when(x))} | ${x.count} | ${KIND[x.kind] || x.kind} | ${cell(x.text)} | ${x.events.join(" ")}${x.events_more ? " +" + x.events_more : ""} |`).join("\n") + "\n";
   m += `\n## IOCs\n\n| value | type | fields | events | first | last |\n| --- | --- | --- | --- | --- | --- |\n` +
@@ -188,6 +253,24 @@ document.addEventListener("click", async e => {
 });
 
 $("whole").addEventListener("click", () => { if (span && span.first) { $("from").value = span.first; $("to").value = span.last; } });
+
+$("inv-form").addEventListener("submit", async e => {
+  e.preventDefault();
+  $("inv-go").disabled = true;
+  $("out").innerHTML = "";
+  $("inv-status").textContent = "Investigating: each step is one LLM call…";
+  const body = {goal: $("goal").value, max_steps: Number($("inv-steps").value) || 4};
+  if ($("from").value && $("to").value) { body.from = $("from").value; body.to = $("to").value; }
+  if ($("inv-mode").value) body.playbook = $("inv-mode").value;
+  try {
+    const res = await fetch("/investigate", {method: "POST", headers: {"Content-Type": "application/json"}, body: JSON.stringify(body)});
+    const j = await res.json();
+    if (!res.ok) $("out").innerHTML = `<section class="panel err">HTTP ${res.status}: ${esc(j.error)}</section>`;
+    else renderInvestigation(j);
+  } catch (err) {
+    $("out").innerHTML = `<section class="panel err">${esc(err)}</section>`;
+  } finally { $("inv-go").disabled = false; $("inv-status").textContent = ""; }
+});
 
 $("form").addEventListener("submit", async e => {
   e.preventDefault();

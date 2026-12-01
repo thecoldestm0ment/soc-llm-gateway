@@ -4,6 +4,8 @@
 //   POST /ask           {"question": str, "mode": "retrieve" | "stuff"} -> to_json(AskResult)
 //   POST /report        {"from", "to", "host"?, "user"?, "summary"?} -> {"report", "summary" | null}
 //                       (400 for a time it cannot read; an LLM failure is in summary.error)
+//   POST /investigate   {"goal", "from"?, "to"?, "max_steps"?, "playbook"?} -> to_json(Investigation)
+//                       (the LLM picks each tool call; "playbook": "auth" runs the fixed calls)
 //   GET  /events/<id>   {"id", "line_no", "raw", "fields": [[name, value], ...]}
 //   GET  /, GET /report the question page and the report page
 // Errors are {"error": str}: 400 bad request, 404 unknown event, 502 llama-server failed,

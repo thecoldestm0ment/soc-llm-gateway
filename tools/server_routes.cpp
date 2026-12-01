@@ -6,6 +6,7 @@
 #include <stdexcept>
 
 #include "metrics.hpp"
+#include "socgw/investigate.hpp"
 #include "socgw/report.hpp"
 #include "socgw/sysmon_line.hpp"
 
@@ -206,6 +207,53 @@ void add_routes(httplib::Server& server, Llm& llm, const Index& idx, const AskOp
             }
             metrics->record(result);
             res.set_content(to_json(result, idx).dump(), "application/json");
+        } catch (const std::exception& e) {
+            error(res, 500, e.what());
+        }
+    });
+
+    // {"goal", "from"?, "to"?, "max_steps"? (1-8), "playbook"? ("auth")} -> to_json(Investigation)
+    server.Post("/investigate", [&llm, &idx, opt](const httplib::Request& req, httplib::Response& res) {
+        nlohmann::json body;
+        try {
+            body = nlohmann::json::parse(req.body);
+        } catch (const nlohmann::json::exception&) {
+            return error(res, 400, "the body must be JSON");
+        }
+        if (!body.is_object() || !body.contains("goal") || !body["goal"].is_string() ||
+            body["goal"].get<std::string>().empty())
+            return error(res, 400, "\"goal\" must be a non-empty string");
+        InvestigateOptions io;
+        io.summary.max_context_chars = opt.max_context_chars;
+        io.summary.timeout = opt.reason_timeout;
+        io.timeout = opt.plan_timeout;
+        const auto from = body.find("from"), to = body.find("to");
+        const bool has_from = from != body.end() && !from->is_null(), has_to = to != body.end() && !to->is_null();
+        if (has_from || has_to) {
+            if (!has_from || !has_to || !from->is_string() || !to->is_string())
+                return error(res, 400, "\"from\" and \"to\" go together, as strings");
+            io.window = TimeRange{from->get<std::string>(), to->get<std::string>()};
+            try {
+                read_time_range(*io.window);
+            } catch (const QueryError& e) {
+                return error(res, 400, e.what());
+            }
+        }
+        if (const auto m = body.find("max_steps"); m != body.end()) {
+            if (!m->is_number_integer() || m->get<int>() < 1 || m->get<int>() > 8)
+                return error(res, 400, "\"max_steps\" must be 1-8");
+            io.max_steps = m->get<int>();
+        }
+        std::string playbook;
+        if (const auto p = body.find("playbook"); p != body.end() && !p->is_null()) {
+            if (!p->is_string() || p->get<std::string>() != "auth") return error(res, 400, "\"playbook\" must be \"auth\"");
+            playbook = "auth";
+        }
+        try {
+            const auto goal = body["goal"].get<std::string>();
+            const auto inv = playbook.empty() ? investigate(llm, idx, goal, io)
+                                              : run_playbook(llm, idx, goal, playbook, auth_playbook(), io);
+            res.set_content(dump(to_json(inv)), "application/json");
         } catch (const std::exception& e) {
             error(res, 500, e.what());
         }

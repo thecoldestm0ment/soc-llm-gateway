@@ -1,0 +1,12 @@
+[
+ {"id": "auth",
+  "goal": "Was there unusual authentication activity on jump01 this morning? Find out where it came from and what happened there.",
+  "window": ["2026-11-20 08:00", "2026-11-20 12:00"],
+  "playbook": "auth"},
+ {"id": "ip",
+  "goal": "Investigate 10.10.20.57: what did this address do this morning?",
+  "window": ["2026-11-20 08:00", "2026-11-20 12:00"]},
+ {"id": "egress",
+  "goal": "Did a workstation connect to an address outside 10.0.0.0/8 this morning? Which program made the connection, and what started that program?",
+  "window": ["2026-11-20 08:00", "2026-11-20 12:00"]}
+]

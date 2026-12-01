@@ -339,7 +339,7 @@ TEST_CASE("report_rows_are_data_in_the_prompt") {
     const auto idx = Index::build(std::move(e));
     const auto r = build_report(idx, {"Nov 20", "Nov 20", "", ""});
     size_t given = 0;
-    const auto m = report_messages(r, r.timeline, 24000, given);
+    const auto m = report_messages("Report window: test.", r.timeline, 24000, given);
     CHECK(given == 1);
     const auto& user = m.at(1).content;
     CHECK(user.find("</rows>") == user.rfind("</rows>"));  // only the block's own end tag
