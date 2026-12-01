@@ -78,6 +78,20 @@ def test_verifier_precision_and_planner(tmp_path):
     assert "Incomplete" not in md
 
 
+def test_questions_are_counted_once_over_lengths(tmp_path):
+    # two questions asked at two lengths: q0 right at both, q1 right at one
+    tasks = [{"key": f"m|S6|{L}|0|{q}", "model_id": "m", "scenario": "S6", "length": L, "gold": GOLD,
+              "depth_idx": 0, "rep": q} for L in (2048, 4096) for q in (0, 1)]
+    write(tmp_path / "tasks.jsonl", tasks)
+    write(tmp_path / "results_a.jsonl",
+          [{"key": t["key"], "mode": "retrieve", "kv": "f16", "error": None, "verdict": "verified", "lookup_answer": None,
+            "answer": GOLD if t["rep"] == 0 or t["length"] == 2048 else "10.0.0.1"} for t in tasks])
+    s = br.build(tmp_path)
+    q = next(x for x in s["questions"] if x["method"] == "retrieve")
+    assert (q["questions"], q["lengths"], q["right_every_length"], q["right_none"], q["mixed"]) == (2, 2, 1, 0, 1)
+    assert "| m | S6 | f16-f16 | retrieve | 2 x 2 | 1 | 0 | 1 |" in br.markdown(s)
+
+
 def test_incomplete_runs_are_flagged(tmp_path):
     s = br.build(setup(tmp_path, drop_retrieve=2))
     a = overall(s, "retrieve")

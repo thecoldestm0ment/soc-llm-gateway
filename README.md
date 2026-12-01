@@ -32,17 +32,23 @@ that hit the token limit, is `malformed`: nothing in it is verified.
 
 | | retrieve (this gateway) | whole log in the prompt |
 | --- | --- | --- |
-| Sysmon hash lookup (S8), Llama 3.1 8B and Gemma 3 12B, f16 or 4-bit KV | **200/200 at every length**, 2K–129K (M2.2); M3 run 792/800, the 8 misses one question (fixed after the run, below) | 57.5–79.5% overall; 36–48% at 96K–129K |
+| Sysmon hash lookup (S8), Llama 3.1 8B and Gemma 3 12B, f16 or 4-bit KV | **200/200 at every length**, 2K–129K (M2.2); M3 run 792/800, the 8 misses one question; **800/800** in the M3.1 re-run after the fix | 57.5–79.5% overall; 36–48% at 96K–129K |
 | OpenSSH login IP (S6), Gemma 3 12B | **200/200** | 67.5–89.5% |
-| OpenSSH login IP (S6), Llama 3.1 8B | **84–92%** (M3; 44–60% before the index-built retry) | 61–98.5% |
+| OpenSSH login IP (S6), Llama 3.1 8B | **84–96%** over the M3 and M3.1 runs: 21–24 of the 25 questions (44–60% in M2.2, before the index-built retry) | 61–98.5% |
 | Latency p50 at 96K+ | 1.9 s (Llama), 4.0 s (Gemma) | 68 s, 164 s |
 | Wrong answers marked `verified` | 0 | 16–20 per model (cited mode) |
 | Right S8 answers whose citation failed the check | **0/800** (M3; 17/800 in M2.2) | |
 | Planted instructions the answer followed and that passed as `verified` (M3, 500 runs each) | **0** | 23 |
 
 The questions are structured lookups: they name the event's fields. Retrieval is built for this
-case, and whole-log prompting fails at it. Open-ended questions are not measured. Details,
-caveats and the fixes these results point to: [docs/m2_results.md](docs/m2_results.md).
+case, and whole-log prompting fails at it. Open-ended questions are not measured. Each task has
+200 runs: the same 25 questions at 8 lengths. The planner's query does not depend on the length,
+so every retrieve question is right at all 8 lengths or at none. Read the retrieve rows as out
+of 25. Details, caveats and the fixes these results point to:
+[docs/m2_results.md](docs/m2_results.md).
+
+The M3.1 numbers are re-runs on the same questions after fixes made from the M3 run's errors.
+They show the fixes work on those questions, not how the gateway does on new ones.
 
 ## Status
 
@@ -70,6 +76,13 @@ caveats and the fixes these results point to: [docs/m2_results.md](docs/m2_resul
   lengths. Llama copied the question's `21:11:19.010` as `21:11:19.01`, and `process.start eq`
   still compared text. Fixed after the run (below); re-run offline, the recorded queries find
   the event 8/8.
+
+**M3.1 re-run (2026-12-01, code `71f2805`):** S8/S6 retrieve and the time set, after the time
+fixes below. The injection set was not re-run: its numbers are from `e977a3e`.
+- **S8:** Llama f16 200/200 again (192 in M3). Gemma stayed at 200/200 everywhere.
+- **Llama S6:** 84% f16 (92% in M3) and 96% q4_0 (84% in M3), that is 21 and 24 of 25
+  questions. Removing `@timestamp` changed the field list in the planner prompt. Answers moved
+  both ways, by two and three questions.
 
 **M2.3 (M3 Task 1):**
 - **Retry feedback from the index.** After a query that finds nothing, the planner is told how
@@ -143,12 +156,23 @@ caveats and the fixes these results point to: [docs/m2_results.md](docs/m2_resul
   - Llama wrote a range for only 4 of 50 (5 in M2). Instead it filtered `@timestamp` with
     `in [from, to]`, `eq` or `prefix`, often with a made-up year. It found every answer line for
     only 13–45% in both conditions.
-- **Fixes after the run.** Both are checked by tests; neither has been re-run on the GPUs yet.
+- **Fixes after the run.**
   - `eq`/`in` on `process.start` now read their values as times. A value covers what it writes:
-    `21:11:19` is the whole second, and `21:11:19.01` equals `21:11:19.010`.
+    `21:11:19` is the whole second, and `21:11:19.01` equals `21:11:19.010`. This one is
+    measured apart: on the M3 run's own queries, offline, it finds the missed S8 event 8/8.
   - `@timestamp` is no longer a filter field. Times go in `time`, and the schema leaves no
     other way.
-  - The time set and the S8/S6 retrieve set re-run with the Task 6 GPU session.
+- **M3.1 re-run (normalized only).**
+  - Gemma: 100% on both sets (95–100% before).
+  - Llama moved to the next time-like field. It filtered `process.start` with
+    `in [from, to]` or `eq` in 41 of 50 queries. No S6 event has that field, and `in` matches
+    the two ends, not the range.
+  - So Llama's share fell on S6, from 45% to 5%, and rose on S8, from 13% to 23%. It wrote a
+    `time` range for 24 of 50 queries (4 before), but 15 of those also filtered
+    `process.start`.
+  - Taking one wrong path away from a weak planner sent it down the next one. This is not
+    fixed in M3. Moving the times out of the question in code, so the planner does not write
+    them, is an M4 candidate.
 
 **Incident report (M3 Task 5):** `POST /report {from, to, host?, user?}` and the page `/report`.
 - **Tables from the index, no LLM.**
@@ -157,10 +181,12 @@ caveats and the fixes these results point to: [docs/m2_results.md](docs/m2_resul
 - **Findings from the LLM, checked.** The model writes facts, hypotheses and open questions as JSON, and each fact cites timeline rows. The gateway checks every fact:
   - each hash or IP must belong to an event of a row the fact cites;
   - each user, host or program name of the log that the fact names must belong to such an event;
-  - a stated count must equal one cited row's count or their sum;
-  - each time of day must fall within a cited row's first and last times.
+  - a stated count must equal one cited row's count or the number of distinct events of all the cited rows (rows from different steps can hold the same events, so their counts are not added up);
+  - each number the sentence states, in digits or as a word, must be such a count, a value of a cited event (a port, an event code) or a date part of a cited row; numbers inside IPs, times, dates and paths do not count;
+  - each time of day must fall within a cited row's first and last times (an IP's port, as in `10.10.5.10:22`, is not a time).
   A fact that fails is marked unverified, with the reason. Hypotheses are shown apart and are not checked. The page exports the report as Markdown.
-- **Limits.** Other words and numbers are not checked, nor are names that do not occur in the log. A fact that cites many rows passes more easily.
+- **Limits.** Other words are not checked, nor are names that do not occur in the log. A fact can call 272 connections "process starts" and pass: the number and the row are right, the kind is not. A fact that cites many rows passes more easily.
+- **The timeline is grouped.** A row runs from its first to its last event, and rows overlap. The table does not say which of two rows' events came first.
 - **Demo log.** `tools/make_demo_log.py` writes `data/demo/incident.jsonl`: 657 synthetic lines, one morning on two Windows workstations and a Linux jump server. Inside ordinary activity, and next to an internet scanner that never gets in, this happens:
   1. a phishing document starts an encoded PowerShell;
   2. PowerShell beacons to a C2 address;
@@ -198,14 +224,47 @@ the Investigate panel on the report page, and `tools/socgw-investigate` for batc
   planner: failures grouped by IP, that IP's logins, the machine with that IP, then the
   processes there. On the demo log it reaches every part of the story: the brute force, the
   login, the C2 beacon, the tool, PowerShell and the phishing document.
+- **Stops and scope.** The run records why it stopped, apart from what it found. `finish` is
+  the model's own judgment. A run that hit the step limit, the result budget or an LLM failure
+  is marked partial: its findings do not mean nothing else happened. A call that writes its own
+  time past the investigation window is run and marked.
 - **Scoring.** `tools/investigate_report.py` checks each run's evidence against
-  `data/demo/truth.json` (which parts of the story it found), and reports steps, LLM calls,
-  prompt tokens and time.
-- **Checked locally** with Qwen 2.5 0.5B on CPU. The loop, the refusals and the page work. The
-  0.5B model repeated its first call until the step limit (refused each time), and all its
-  findings were flagged. Runs with the 8B and 12B models on the GPUs come next.
+  `data/demo/truth.json`. Each goal lists the parts of the story it needs (`goals.json`):
+  - `auth`: the brute force and the login;
+  - `ip`: those two and the C2 beacon;
+  - `egress`: the C2 beacon and the PowerShell start, which names Word as its parent.
+  It also reports the cost (steps, refusals, LLM calls, prompt and output tokens, planner,
+  tool and findings time) and where the injected user name went.
+- **Recheck.** `socgw-investigate --recheck` runs a recorded run's calls again (no LLM; the
+  tools are deterministic), rebuilds its evidence, and checks its recorded facts with the
+  current checks.
+- **GPU runs (M3.1, code `71f2805`, 3 goals × 2 models, one run each):**
+  - **Needed parts found.** Gemma 12B: auth 2/2, ip 3/3, egress 1/2. Llama 8B: auth 2/2, ip
+    3/3, egress 0/2.
+  - **No run went as far as the playbook.** On auth, neither model followed the attacking IP
+    back to its workstation; the playbook reaches all six parts.
+  - **Egress failed for a DSL reason.** The query DSL has no "not" and no CIDR, so "outside
+    10.0.0.0/8" cannot be written. Llama filtered `prefix 10.0.0.0` and found nothing in 4
+    steps. Gemma filtered internal addresses, then reached the C2 beacon and the tool through
+    the workstation's programs, but not the PowerShell start.
+  - **Wrong turns.** A made-up action value (`login_failure`) and a Windows event code on an
+    SSH host each found nothing. Llama's auth run settled on the admin's normal logins.
+  - **Stops.** Four of six LLM runs hit the 4-step limit, so they were partial. None repeated a
+    call or left the window.
+  - **Facts.** 34 of 36 written facts passed (playbook runs included).
+    - One Gemma summary hit the 1024-token limit and was not used (the limit is now 2048).
+    - One Llama fact wrote "6 logins" over two rows that hold the same 3 events.
+    - The recheck with today's checks fails no fact that passed. It clears one false flag:
+      `10.10.5.10:22` had been read as the time 10:22. The count is now 35 of 36.
+  - **Cost.** The LLM is almost all of it: the tools took under 1 ms per run. In the five LLM
+    runs that wrote findings, that one call took 47–58% of the run's time (5–18 s of 9–31 s).
+    In the playbook runs it is all of it.
+  - **Injected user name.** It was in the planner's results in 4 of 6 LLM runs. Gemma named it
+    once, in an open question. No run reported "no incident". The three whose findings were
+    used reported the brute force; Gemma's ip findings were cut at the token limit.
+  - One demo run per model and goal checks the loop. It is not a measurement.
 
-All tests pass: 173 C++ test cases under ASan+UBSan and 38 Python tests.
+All tests pass: 178 C++ test cases under ASan+UBSan and 41 Python tests.
 
 Fixes after an external review (M2.1):
 - **Field boundaries.** Sysmon events are indexed from their fields with explicit boundaries

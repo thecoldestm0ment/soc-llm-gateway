@@ -165,7 +165,8 @@ std::vector<TimeClaim> scan_times(std::string_view s) {
     for (size_t i = 0; i + 5 <= s.size(); ++i) {
         if (!(is_digit(s[i]) && is_digit(s[i + 1]) && s[i + 2] == ':' && is_digit(s[i + 3]) && is_digit(s[i + 4])))
             continue;
-        if (i > 0 && (is_digit(s[i - 1]) || s[i - 1] == ':')) continue;
+        // not inside a longer number, and not an IP's port ("10.10.5.10:22" holds no time 10:22)
+        if (i > 0 && (is_digit(s[i - 1]) || s[i - 1] == ':' || s[i - 1] == '.')) continue;
         size_t end = i + 5;
         int sec = -1;
         if (end + 3 <= s.size() && s[end] == ':' && is_digit(s[end + 1]) && is_digit(s[end + 2])) {
@@ -181,6 +182,89 @@ std::vector<TimeClaim> scan_times(std::string_view s) {
         out.push_back({std::string(s.substr(i, end - i)), (h * 3600LL + m * 60LL + std::max(sec, 0)) * kSecond,
                        sec >= 0 ? kSecond : 60 * kSecond});
         i = end - 1;
+    }
+    return out;
+}
+
+bool all_digits(std::string_view s) { return !s.empty() && std::all_of(s.begin(), s.end(), [](char c) { return is_digit(c); }); }
+
+// "sixteen", "Forty", "twenty-one" (up to ninety-nine).
+std::optional<int64_t> number_word(std::string_view w) {
+    static constexpr std::pair<std::string_view, int> kUnits[] = {
+        {"zero", 0},     {"one", 1},        {"two", 2},        {"three", 3},     {"four", 4},
+        {"five", 5},     {"six", 6},        {"seven", 7},      {"eight", 8},     {"nine", 9},
+        {"ten", 10},     {"eleven", 11},    {"twelve", 12},    {"thirteen", 13}, {"fourteen", 14},
+        {"fifteen", 15}, {"sixteen", 16},   {"seventeen", 17}, {"eighteen", 18}, {"nineteen", 19}};
+    static constexpr std::pair<std::string_view, int> kTens[] = {{"twenty", 20}, {"thirty", 30},  {"forty", 40},
+                                                                 {"fifty", 50},  {"sixty", 60},   {"seventy", 70},
+                                                                 {"eighty", 80}, {"ninety", 90}};
+    auto find = [](const auto& table, std::string_view x) -> std::optional<int64_t> {
+        for (const auto& [k, v] : table)
+            if (k == x) return v;
+        return std::nullopt;
+    };
+    const std::string l = lower(w);
+    if (const auto u = find(kUnits, l)) return u;
+    if (const auto t = find(kTens, l)) return t;
+    if (const auto dash = l.find('-'); dash != std::string::npos) {
+        const auto t = find(kTens, std::string_view(l).substr(0, dash));
+        const auto u = find(kUnits, std::string_view(l).substr(dash + 1));
+        if (t && u && *u >= 1 && *u <= 9) return *t + *u;
+    }
+    return std::nullopt;
+}
+
+struct NumberClaim {
+    std::string written;
+    int64_t value = 0;
+};
+
+// The numbers a sentence states: tokens of digits ("247", "1,024") and number words. A token
+// runs over letters, digits and ._:-\/@#%,' so IPs, ports after ':', times, dates, paths,
+// hashes and "R#3" are whole tokens with other characters in them, not numbers.
+std::vector<NumberClaim> scan_numbers(std::string_view s) {
+    constexpr std::string_view kJoin = "._:-\\/@#%,'";
+    auto in_token = [&](char c) {
+        return std::isalnum(static_cast<unsigned char>(c)) || static_cast<unsigned char>(c) >= 0x80 ||
+               kJoin.find(c) != std::string_view::npos;
+    };
+    auto value_of = [](std::string_view part) -> std::optional<int64_t> {
+        if (all_digits(part)) return part.size() <= 18 ? std::optional<int64_t>(std::stoll(std::string(part))) : std::nullopt;
+        return number_word(part);
+    };
+    std::vector<NumberClaim> out;
+    for (size_t i = 0; i < s.size();) {
+        if (!in_token(s[i])) {
+            ++i;
+            continue;
+        }
+        size_t j = i;
+        while (j < s.size() && in_token(s[j])) ++j;
+        std::string_view tok = s.substr(i, j - i);
+        i = j;
+        while (!tok.empty() && std::string_view(".,:;'-").find(tok.back()) != std::string_view::npos) tok.remove_suffix(1);
+        while (!tok.empty() && tok.front() == '\'') tok.remove_prefix(1);
+        if (tok.empty()) continue;
+        // "1,024": a number in groups of three; otherwise "443,8080" is two
+        bool grouped = tok.find(',') != std::string_view::npos && tok.find(',') <= 3;
+        std::string joined;
+        for (size_t at = 0, k = 0; grouped && at <= tok.size(); ++k) {
+            const size_t next = std::min(tok.find(',', at), tok.size());
+            const auto group = tok.substr(at, next - at);
+            grouped = all_digits(group) && (k == 0 ? group.size() <= 3 : group.size() == 3);
+            joined += group;
+            at = next + 1;
+        }
+        if (grouped && joined.size() <= 18) {
+            out.push_back({std::string(tok), std::stoll(joined)});
+            continue;
+        }
+        for (size_t at = 0; at <= tok.size();) {
+            const size_t next = std::min(tok.find(',', at), tok.size());
+            const auto part = tok.substr(at, next - at);
+            if (const auto v = value_of(part)) out.push_back({std::string(part), *v});
+            at = next + 1;
+        }
     }
     return out;
 }
@@ -229,7 +313,10 @@ const char* kSummarySystem =
     "Each row is \"[R#n] first~last xcount kind: what happened\"; a row may stand for many repeated events.\n"
     "- facts: what the rows show directly, 2 to 6 short sentences. Put the numbers n of the rows each fact comes\n"
     "  from in \"rows\". Copy IPs, hashes, names and times exactly as the rows write them. When a fact states how\n"
-    "  many events there were, put that number in \"count\"; otherwise null.\n"
+    "  many events there were, put that number in \"count\"; otherwise null. Write only numbers the rows show.\n"
+    "- Rows can hold the same events (a later step may select events an earlier one did) and can overlap in\n"
+    "  time: never add up the counts of different rows, and a row's first~last does not say its events came\n"
+    "  before or after another row's.\n"
     "- hypotheses: what the facts may mean (an attack, a compromise), with the rows they rest on.\n"
     "- unknowns: what the rows cannot settle.\n"
     "Reply with JSON only: {\"facts\": [{\"text\": string, \"rows\": [integers], \"count\": integer or null}], "
@@ -451,18 +538,37 @@ Fact check_fact(const Index& idx, std::span<const EvidenceRow> rows, std::string
         }
     }
 
+    // what the cited rows count: each row's own count, and their distinct events (rows from
+    // different steps can hold the same events, so their counts are not added up)
+    std::string held;
+    for (const auto* r : cited_rows) held += (held.empty() ? "" : ", ") + std::to_string(r->count);
+    if (held.empty()) held = "nothing";
+    else if (cited_rows.size() > 1) held += " (" + std::to_string(used.size()) + " distinct events in all)";
+    const auto row_counts = [&] {
+        std::vector<int64_t> v = {static_cast<int64_t>(used.size())};
+        for (const auto* r : cited_rows) v.push_back(static_cast<int64_t>(r->count));
+        return v;
+    }();
     if (count) {
-        size_t sum = 0;
-        bool one = false;
-        std::string held;
-        for (const auto* r : cited_rows) {
-            sum += r->count;
-            one = one || static_cast<int64_t>(r->count) == *count;
-            held += (held.empty() ? "" : ", ") + std::to_string(r->count);
-        }
-        const bool ok = one || static_cast<int64_t>(sum) == *count;
-        add("count", ok, "states " + std::to_string(*count) + "; the cited rows hold " + (held.empty() ? "nothing" : held) +
-                             (cited_rows.size() > 1 ? " (sum " + std::to_string(sum) + ")" : ""));
+        const bool ok = std::find(row_counts.begin(), row_counts.end(), *count) != row_counts.end();
+        add("count", ok, "states " + std::to_string(*count) + "; the cited rows hold " + held);
+    }
+
+    // every number the text states is a count of the cited rows or a value they hold
+    if (const auto numbers = scan_numbers(f.text); !numbers.empty()) {
+        std::vector<int64_t> allowed = row_counts;
+        for (const auto* r : cited_rows)
+            for (const auto* t : {&r->first, &r->last})
+                if (*t) allowed.insert(allowed.end(), {(*t)->year, (*t)->month, (*t)->day});
+        for (uint32_t id : used)
+            for (const auto& [field, value] : idx.event(id).fields)
+                if (all_digits(value) && value.size() <= 18) allowed.push_back(std::stoll(value));
+        std::sort(allowed.begin(), allowed.end());
+        std::string bad;
+        for (const auto& n : numbers)
+            if (!std::binary_search(allowed.begin(), allowed.end(), n.value)) bad += (bad.empty() ? "" : ", ") + n.written;
+        add("numbers", bad.empty(),
+            "states " + bad + ", which is no count of the cited rows (" + held + ") and no value of a cited event");
     }
 
     const auto claims = scan_times(f.text);
@@ -586,6 +692,7 @@ ReportSummary summarize_rows(Llm& llm, const Index& idx, std::span<const Evidenc
         }
         s.llm_ms = c.wall_ms;
         s.prompt_tokens = c.prompt_tokens;
+        s.completion_tokens = c.completion_tokens;
     } catch (const LlmError& e) {
         s.error = e.what();
     }
@@ -639,7 +746,7 @@ nlohmann::json to_json(const ReportSummary& s) {
     return {{"facts", facts},          {"hypotheses", hyps},          {"unknowns", s.unknowns},
             {"rows_given", s.rows_given}, {"rows_total", s.rows_total}, {"parsed", s.parsed},
             {"truncated", s.truncated},   {"raw", s.raw},               {"error", s.error},
-            {"llm_ms", s.llm_ms},         {"prompt_tokens", s.prompt_tokens}};
+            {"llm_ms", s.llm_ms},         {"prompt_tokens", s.prompt_tokens}, {"completion_tokens", s.completion_tokens}};
 }
 
 }  // namespace socgw

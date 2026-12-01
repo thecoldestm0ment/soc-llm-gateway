@@ -196,4 +196,61 @@ TEST_CASE("investigation_json") {
     CHECK(j["evidence"][0]["n"] == 1);
     CHECK(j["summary"]["parsed"] == true);
     CHECK(j["llm_calls"] == 3);
+    // tokens of every call, the summary's included (the fake answers 100 prompt, 10 output)
+    CHECK(j["prompt_tokens"] == 300);
+    CHECK(j["completion_tokens"] == 30);
+    CHECK(j["peak_prompt_tokens"] == 100);
+    CHECK(j["steps"][0]["completion_tokens"] == 10);
+    CHECK(j["partial"] == false);  // the model chose to finish
+}
+
+TEST_CASE("stop_and_scope_are_reported") {
+    // the step limit leaves a partial investigation
+    fx::FakeLlm llm({kFailedByIp, kLoginsOfIp, findings(1)});
+    auto opt = morning_opts();
+    opt.max_steps = 2;
+    const auto inv = investigate(llm, demo(), "goal", opt);
+    CHECK(partial(inv));
+    CHECK(to_json(inv)["partial"] == true);
+    // a call that writes its own time past the window is run, and marked
+    const json wide = {{"from", "2026-11-19T00:00:00Z"}, {"to", "2026-11-21T00:00:00Z"}};
+    const json inside = {{"from", "2026-11-20T09:00:00Z"}, {"to", "2026-11-20T10:00:00Z"}};
+    fx::FakeLlm scoped({call("count", {eq("event.action", "failed_password")}, nullptr, wide),
+                        call("count", {eq("event.action", "failed_password")}, nullptr, inside), kLoginsOfIp, kFinish});
+    auto o = morning_opts();
+    o.summarize = false;
+    const auto s = investigate(scoped, demo(), "goal", o);
+    REQUIRE(s.steps.size() == 4);
+    CHECK(s.steps[0].outside_window);
+    CHECK(s.steps[0].total > 0);
+    CHECK_FALSE(s.steps[1].outside_window);
+    CHECK_FALSE(s.steps[2].outside_window);  // no time of its own: the window
+    CHECK(to_json(s)["steps"][0]["outside_window"] == true);
+}
+
+TEST_CASE("recorded_run_is_rechecked_without_the_llm") {
+    // rows: R1-R3 failures by IP, R4 deploy's login; the fact cites R4 with the right count
+    fx::FakeLlm llm({kFailedByIp, kLoginsOfIp, kFinish, findings(4)});
+    const auto inv = investigate(llm, demo(), "goal", morning_opts());
+    REQUIRE(inv.evidence.size() == 4);
+    REQUIRE(inv.summary.facts.at(0).ok);
+    auto rec = to_json(inv);
+    const auto same = recheck(demo(), rec);
+    CHECK(same.evidence_matches);
+    CHECK(same.evidence.size() == 4);
+    REQUIRE(same.summary.parsed);
+    CHECK(same.summary.facts.at(0).ok);
+    CHECK(same.summary.facts.at(0).text == inv.summary.facts.at(0).text);
+    // a recorded fact that today's checks refuse: the same words, a count the row does not hold
+    rec["summary"]["facts"][0]["count"] = 2;
+    CHECK_FALSE(recheck(demo(), rec).summary.facts.at(0).ok);
+    // a record whose rows no longer come out the same
+    rec["evidence"][0]["count"] = 1;
+    const auto off = recheck(demo(), rec);
+    CHECK_FALSE(off.evidence_matches);
+    CHECK(off.mismatch == "row 1 differs");
+    // an unparsed summary is kept as it was
+    rec["summary"] = to_json(ReportSummary{});
+    rec["summary"]["truncated"] = true;
+    CHECK(recheck(demo(), rec).summary.truncated);
 }

@@ -110,6 +110,30 @@ ToolResult run_tool(const Index& idx, const ToolCall& c, const InvestigateOption
 
 std::string call_key(const ToolCall& c) { return c.tool + '\x1f' + c.field + '\x1f' + to_json(c.query).dump(); }
 
+// The call's own time reaches before or after the window (a call without a time got the window).
+bool outside(const ToolCall& c, const std::optional<TimeRange>& window) {
+    if (!window || !c.query.time) return false;
+    try {
+        const auto [wf, wt] = read_time_range(*window);
+        const auto [f, t] = read_time_range(*c.query.time);
+        return compare(f, wf) < 0 || compare(t, wt) > 0;
+    } catch (const QueryError&) {
+        return false;
+    }
+}
+
+void count_llm(Investigation& inv, Step& s, const ChatResult& c) {
+    s.llm_ms = c.wall_ms;
+    s.prompt_ms = c.prompt_ms;
+    s.predicted_ms = c.predicted_ms;
+    s.prompt_tokens = c.prompt_tokens;
+    s.completion_tokens = c.completion_tokens;
+    ++inv.llm_calls;
+    inv.prompt_tokens += c.prompt_tokens;
+    inv.completion_tokens += c.completion_tokens;
+    inv.peak_prompt_tokens = std::max(inv.peak_prompt_tokens, c.prompt_tokens);
+}
+
 std::string calls_left(int n) { return "Calls left: " + std::to_string(n) + "."; }
 
 // Adds the result's rows to the evidence and returns the message the planner sees.
@@ -133,6 +157,8 @@ void finish_up(Llm& llm, const Index& idx, Investigation& inv, const Investigate
         inv.summary = summarize_rows(llm, idx, inv.evidence, "Investigation goal: " + inv.goal, opt.summary);
         if (inv.summary.error != "no row fits the context budget") ++inv.llm_calls;
         inv.prompt_tokens += inv.summary.prompt_tokens;
+        inv.completion_tokens += inv.summary.completion_tokens;
+        inv.peak_prompt_tokens = std::max(inv.peak_prompt_tokens, inv.summary.prompt_tokens);
     }
 }
 
@@ -204,10 +230,7 @@ Investigation investigate(Llm& llm, const Index& idx, std::string_view goal, con
         try {
             const auto c = llm.chat(req);
             s.reply = c.content;
-            s.llm_ms = c.wall_ms;
-            s.prompt_tokens = c.prompt_tokens;
-            ++inv.llm_calls;
-            inv.prompt_tokens += c.prompt_tokens;
+            count_llm(inv, s, c);
         } catch (const LlmError& e) {
             inv.stop = "llm_error";
             inv.error = e.what();
@@ -223,6 +246,7 @@ Investigation investigate(Llm& llm, const Index& idx, std::string_view goal, con
             messages.push_back({"user", "That call was refused: " + inv.steps.back().error + "\n" + left});
             continue;
         }
+        s.outside_window = outside(s.call, opt.window);
         if (s.call.tool == "finish") {
             inv.steps.push_back(std::move(s));
             inv.stop = "finish";
@@ -284,6 +308,7 @@ Investigation run_playbook(Llm& llm, const Index& idx, std::string_view goal, st
             inv.steps.push_back(std::move(s));
             continue;
         }
+        s.outside_window = outside(s.call, opt.window);
         const auto t_tool = Clock::now();
         auto result = run_tool(idx, s.call, opt);
         s.tool_ms = ms_since(t_tool);
@@ -344,15 +369,82 @@ nlohmann::json to_json(const Investigation& inv) {
                          {"total", s.total},
                          {"first_row", s.first_row},
                          {"rows", s.rows},
+                         {"outside_window", s.outside_window},
                          {"llm_ms", s.llm_ms},
                          {"tool_ms", s.tool_ms},
-                         {"prompt_tokens", s.prompt_tokens}});
+                         {"prompt_ms", s.prompt_ms},
+                         {"predicted_ms", s.predicted_ms},
+                         {"prompt_tokens", s.prompt_tokens},
+                         {"completion_tokens", s.completion_tokens}});
     }
     for (size_t i = 0; i < inv.evidence.size(); ++i) evidence.push_back(to_json(inv.evidence[i], i + 1));
-    return {{"goal", inv.goal},       {"mode", inv.mode},       {"stop", inv.stop},
-            {"error", inv.error},     {"llm_calls", inv.llm_calls}, {"prompt_tokens", inv.prompt_tokens},
-            {"total_ms", inv.total_ms}, {"steps", steps},       {"evidence", evidence},
+    return {{"goal", inv.goal},
+            {"mode", inv.mode},
+            {"stop", inv.stop},
+            {"partial", partial(inv)},
+            {"error", inv.error},
+            {"llm_calls", inv.llm_calls},
+            {"prompt_tokens", inv.prompt_tokens},
+            {"completion_tokens", inv.completion_tokens},
+            {"peak_prompt_tokens", inv.peak_prompt_tokens},
+            {"total_ms", inv.total_ms},
+            {"steps", steps},
+            {"evidence", evidence},
             {"summary", to_json(inv.summary)}};
+}
+
+bool partial(const Investigation& inv) {
+    return inv.stop == "max_steps" || inv.stop == "budget" || inv.stop == "llm_error";
+}
+
+Recheck recheck(const Index& idx, const nlohmann::json& rec, const InvestigateOptions& opt) {
+    Recheck out;
+    for (const auto& s : rec.at("steps")) {
+        const std::string tool = s.value("tool", std::string());
+        const bool ran = s.value("error", std::string()).empty() && !tool.empty() && tool != "finish" &&
+                         s.value("repeats", 0) == 0;
+        if (!ran) continue;
+        ToolCall c;
+        c.tool = tool;
+        c.field = s.value("field", std::string());
+        c.query = parse_query(s.at("query"));
+        auto r = run_tool(idx, c, opt);
+        for (auto& row : r.rows) out.evidence.push_back(std::move(row));
+    }
+    const auto& recorded = rec.at("evidence");
+    if (recorded.size() != out.evidence.size()) {
+        out.evidence_matches = false;
+        out.mismatch = "recorded " + std::to_string(recorded.size()) + " rows, rebuilt " + std::to_string(out.evidence.size());
+    }
+    for (size_t i = 0; out.evidence_matches && i < out.evidence.size(); ++i) {
+        const auto& a = recorded[i];
+        const auto& b = out.evidence[i];
+        if (a.value("count", size_t{0}) != b.count || a.value("text", std::string()) != b.text) {
+            out.evidence_matches = false;
+            out.mismatch = "row " + std::to_string(i + 1) + " differs";
+        }
+    }
+
+    const auto& sum = rec.at("summary");
+    if (!sum.value("parsed", false)) {
+        out.summary.parsed = false;
+        out.summary.truncated = sum.value("truncated", false);
+        out.summary.raw = sum.value("raw", std::string());
+        out.summary.error = sum.value("error", std::string());
+    } else {
+        // the recorded reply, as the model wrote it (checks and verdicts dropped)
+        nlohmann::json reply = {{"facts", nlohmann::json::array()}, {"hypotheses", sum.at("hypotheses")},
+                                {"unknowns", sum.at("unknowns")}};
+        for (const auto& f : sum.at("facts")) reply["facts"].push_back({{"text", f.at("text")}, {"rows", f.at("rows")}, {"count", f.at("count")}});
+        const size_t given = std::min(sum.value("rows_given", out.evidence.size()), out.evidence.size());
+        out.summary = parse_summary(reply.dump(), idx, std::span<const EvidenceRow>(out.evidence).first(given));
+    }
+    out.summary.rows_given = sum.value("rows_given", size_t{0});
+    out.summary.rows_total = sum.value("rows_total", size_t{0});
+    out.summary.llm_ms = sum.value("llm_ms", 0.0);
+    out.summary.prompt_tokens = sum.value("prompt_tokens", 0);
+    out.summary.completion_tokens = sum.value("completion_tokens", 0);
+    return out;
 }
 
 }  // namespace socgw

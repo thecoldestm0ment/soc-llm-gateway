@@ -51,8 +51,10 @@ struct Step {
     size_t total = 0;     // events the call's query selects (group_by: events grouped)
     size_t first_row = 0; // evidence rows this step added: first_row .. first_row + rows - 1 (1-based)
     size_t rows = 0;
+    bool outside_window = false;  // the call wrote its own time, reaching outside the investigation window
     double llm_ms = 0, tool_ms = 0;
-    int prompt_tokens = 0;
+    double prompt_ms = 0, predicted_ms = 0;  // llama-server's prefill and decode times (0 if absent)
+    int prompt_tokens = 0, completion_tokens = 0;
 };
 
 struct InvestigateOptions {
@@ -72,11 +74,17 @@ struct Investigation {
     std::vector<Step> steps;
     std::vector<EvidenceRow> evidence;  // every row the calls returned, numbered from 1 in order
     ReportSummary summary;
+    // Why the loop ended. It says nothing about whether the incident was found: "finish" is the
+    // model's own judgment, and max_steps, budget and llm_error leave a partial investigation.
     std::string stop;   // finish | max_steps | budget | llm_error | playbook_done
     std::string error;  // the LLM failure, if any
-    int llm_calls = 0, prompt_tokens = 0;
+    int llm_calls = 0, prompt_tokens = 0, completion_tokens = 0;  // planner steps and the findings
+    int peak_prompt_tokens = 0;                                    // the largest single prompt
     double total_ms = 0;
 };
+
+// The loop stopped before the model chose to finish (step limit, result budget, LLM failure).
+bool partial(const Investigation& inv);
 
 Investigation investigate(Llm& llm, const Index& idx, std::string_view goal, const InvestigateOptions& opt = {});
 
@@ -91,5 +99,16 @@ Investigation run_playbook(Llm& llm, const Index& idx, std::string_view goal, st
 const std::vector<nlohmann::json>& auth_playbook();
 
 nlohmann::json to_json(const Investigation& inv);
+
+// A recorded run (a to_json(Investigation) line) checked again without the LLM: its calls run
+// again on the same log (the tools are deterministic) to rebuild the evidence, and its facts go
+// through today's checks. The model's words are the recorded ones.
+struct Recheck {
+    std::vector<EvidenceRow> evidence;
+    bool evidence_matches = true;  // the rebuilt rows have the recorded count and text
+    std::string mismatch;          // the first difference, if any
+    ReportSummary summary;         // the recorded summary, checked again (unparsed: copied as it was)
+};
+Recheck recheck(const Index& idx, const nlohmann::json& record, const InvestigateOptions& opt = {});
 
 }  // namespace socgw

@@ -1,6 +1,7 @@
 // M3 Task 5: report tables, group_by, fact checks and the LLM summary (synthetic events).
 #include <doctest/doctest.h>
 
+#include <algorithm>
 #include <cctype>
 #include <fstream>
 
@@ -208,7 +209,58 @@ TEST_CASE("report_fact_count_must_match_cited_rows") {
     const size_t fail = number_of(r, "login_failure"), net = number_of(r, "network");
     CHECK(check_fact(idx, r.timeline, "Five failed logins.", {fail}, 5).ok);
     CHECK_FALSE(check_fact(idx, r.timeline, "Six failed logins.", {fail}, 6).ok);
-    CHECK(check_fact(idx, r.timeline, "Seven events.", {fail, net}, 7).ok);  // the sum of the cited rows
+    CHECK(check_fact(idx, r.timeline, "Seven events.", {fail, net}, 7).ok);  // rows without shared events
+}
+
+TEST_CASE("report_fact_count_counts_shared_events_once") {
+    // an investigation can return the same events in two rows (M3.1: Llama cited the same three
+    // logins twice and wrote 6): their counts are not added up
+    const auto idx = incident();
+    const auto r = build_report(idx, morning());
+    const auto& fail_row = row_of(r, "login_failure");
+    const std::vector<EvidenceRow> rows = {fail_row, EvidenceRow{"count", "events where ...", 5, fail_row.first, fail_row.last, fail_row.events}};
+    CHECK(check_fact(idx, rows, "Five failed logins.", {1, 2}, 5).ok);
+    const auto twice = check_fact(idx, rows, "Ten failed logins.", {1, 2}, 10);
+    CHECK_FALSE(twice.ok);
+    const auto& count = *std::find_if(twice.checks.begin(), twice.checks.end(), [](const FactCheck& c) { return c.what == "count"; });
+    CHECK_FALSE(count.ok);
+    CHECK(count.reason.find("5 distinct events in all") != std::string::npos);
+}
+
+TEST_CASE("report_numbers_in_the_text_are_checked") {
+    const auto idx = incident();
+    const auto r = build_report(idx, morning());
+    const size_t fail = number_of(r, "login_failure"), ok = number_of(r, "login_success"), net = number_of(r, "network");
+    auto failed = [](const Fact& f) {
+        std::string w;
+        for (const auto& c : f.checks)
+            if (!c.ok) w += c.what + " ";
+        return w;
+    };
+    // the count in "count" is right, the sentence says another number
+    const auto f = check_fact(idx, r.timeline, "There were 300 failed logins.", {fail}, 5);
+    CHECK(failed(f) == "numbers ");
+    CHECK(f.checks.back().reason.find("300") != std::string::npos);
+    CHECK_FALSE(check_fact(idx, r.timeline, "6 logins succeeded.", {ok}, std::nullopt).ok);  // no count given
+    CHECK_FALSE(check_fact(idx, r.timeline, "Sixteen failures.", {fail}, std::nullopt).ok);   // a number word
+    // counts, ports and dates of the cited rows; numbers inside IPs, times and dates are not counts
+    CHECK(check_fact(idx, r.timeline, "Five failures, the first from port 51003, on Nov 20.", {fail}, 5).ok);
+    CHECK(check_fact(idx, r.timeline, "PowerShell reached 198.51.100.23 on port 443 twice at 09:14:05.", {net}, 2).ok);
+    CHECK_FALSE(check_fact(idx, r.timeline, "Seven events, not 1,024.", {fail, net}, 7).ok);
+    CHECK(check_fact(idx, r.timeline, "Seven events from 10.10.20.57 on 2026-11-20.", {fail, net}, std::nullopt).ok);
+}
+
+TEST_CASE("report_ip_port_is_not_a_time") {
+    // M3.1: "10.10.5.10:22" was read as the time 10:22
+    std::vector<Event> e;
+    e.push_back(sysmon(0, "2026-11-20 09:20:00.000000",
+                       {{"Computer", "WS-07"}, {"EventID", "3"}, {"Image", kPwsh}, {"SourceIp", "10.10.20.57"},
+                        {"SourcePort", "50001"}, {"DestinationIp", "10.10.5.10"}, {"DestinationPort", "22"}}));
+    const auto idx = Index::build(std::move(e));
+    const auto r = build_report(idx, morning());
+    REQUIRE(r.timeline.size() == 1);
+    CHECK(check_fact(idx, r.timeline, "powershell.exe connected to 10.10.5.10:22.", {1}, std::nullopt).ok);
+    CHECK_FALSE(check_fact(idx, r.timeline, "powershell.exe connected at 10:22.", {1}, std::nullopt).ok);
 }
 
 TEST_CASE("report_time_claim_checked_against_cited_event") {
@@ -222,7 +274,7 @@ TEST_CASE("report_time_claim_checked_against_cited_event") {
     CHECK(late.checks.back().what == "time");
     CHECK(late.checks.back().reason.find("09:21") != std::string::npos);
     CHECK_FALSE(check_fact(idx, r.timeline, "At 09:19:59 it began.", {fail}, std::nullopt).ok);
-    CHECK(check_fact(idx, r.timeline, "Port 51100, version 2:1 and 123:45:67 are not times.", {fail}, std::nullopt).ok);
+    CHECK(check_fact(idx, r.timeline, "Port 51003, version 2:1 and 123:45:67 are not times.", {fail}, std::nullopt).ok);
 }
 
 TEST_CASE("report_summary_is_parsed_and_checked") {

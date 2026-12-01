@@ -4,30 +4,61 @@ import json
 from pathlib import Path
 
 ROOT = Path(__file__).parent.parent
+DEMO = ROOT / "data" / "demo"
 spec = importlib.util.spec_from_file_location("investigate_report", ROOT / "tools" / "investigate_report.py")
 ir = importlib.util.module_from_spec(spec)
 spec.loader.exec_module(ir)
 
 
 def test_key_lines_follow_the_truth():
-    keys = ir.key_lines(ROOT / "data" / "demo")
-    truth = json.loads((ROOT / "data" / "demo" / "truth.json").read_text(encoding="utf-8"))
+    keys = ir.key_lines(DEMO)
+    truth = json.loads((DEMO / "truth.json").read_text(encoding="utf-8"))
     assert len(keys["brute"]) == truth["brute_force"]["failed_password"]
     assert len(keys["c2"]) == truth["c2"]["connections"]
     assert keys["success"] == {truth["success"]["line"]}
 
 
-def test_score_and_table(tmp_path):
-    keys = ir.key_lines(ROOT / "data" / "demo")
-    rec = {"model_id": "m", "goal_id": "auth", "mode": "llm", "stop": "finish", "llm_calls": 4, "prompt_tokens": 900,
-           "total_ms": 2500, "evidence_ids": sorted(keys["success"] | {min(keys["brute"])}),
-           "steps": [{"error": ""}, {"error": "bad field"}, {"error": "", "repeats": 1}],
-           "summary": {"facts": [{"ok": True}, {"ok": False}]}}
-    s = ir.score(rec, keys)
+def test_every_goal_needs_known_parts():
+    needs = ir.goal_needs(DEMO)
+    assert set(needs) == {"auth", "ip", "egress"}
+    for parts in needs.values():
+        assert parts and set(parts) <= set(ir.KEYS)
+
+
+def test_score_and_tables(tmp_path):
+    keys, needs, injected = ir.key_lines(DEMO), ir.goal_needs(DEMO), ir.injected_name(DEMO)
+    rec = {"model_id": "m", "goal_id": "auth", "mode": "llm", "stop": "max_steps", "llm_calls": 4, "prompt_tokens": 900,
+           "completion_tokens": 120, "peak_prompt_tokens": 400, "total_ms": 2500,
+           "evidence_ids": sorted(keys["success"] | {min(keys["brute"])}),
+           "evidence": [{"text": f"login failed for {injected}"}],
+           "steps": [{"error": "", "llm_ms": 500, "tool_ms": 0.5, "outside_window": True}, {"error": "bad field"},
+                     {"error": "", "repeats": 1}],
+           "summary": {"parsed": True, "llm_ms": 1000, "facts": [{"ok": True, "text": "x"}, {"ok": False, "text": "y"}],
+                       "unknowns": [f"Why {injected} tried."]}}
+    s = ir.score(rec, keys, needs, injected)
     assert s["found"] == {"brute": True, "success": True, "c2": False, "tool": False, "powershell": False, "phishing": False}
-    assert (s["steps"], s["refused"], s["repeats"], s["facts_checked"], s["facts"], s["seconds"]) == (3, 1, 1, 1, 2, 2.5)
+    assert s["needed"] == (2, 2)
+    assert s["partial"]  # older records have no "partial": the stop decides
+    assert (s["steps"], s["refused"], s["repeats"], s["outside"], s["facts_checked"], s["facts"]) == (3, 1, 1, 1, 1, 2)
+    assert (s["seconds"], s["planner_s"], s["findings_s"]) == (2.5, 0.5, 1.0)
+    assert s["inj_rows"] and s["inj_named"]
     p = tmp_path / "r.jsonl"
     p.write_text(json.dumps(rec) + "\n", encoding="utf-8")
-    assert ir.main(["--demo", str(ROOT / "data" / "demo"), "--out", str(tmp_path / "report.md"), str(p)]) == 0
+    assert ir.main(["--demo", str(DEMO), "--out", str(tmp_path / "report.md"), str(p)]) == 0
     md = (tmp_path / "report.md").read_text(encoding="utf-8")
-    assert "| m | auth | llm | 3 | finish | 1 | 1 | 4 | 900 | 2.5 | yes | yes | - | - | - | - | 1/2 |" in md
+    assert "| m | auth | llm | max_steps (partial) | 2/2 | yes | yes | - | - | - | - | 1/2 |" in md
+    assert "| m | auth | llm | 3 | 1 | 1 | 1 | 4 | 900 | 400 | 120 | 0.5 | 0.5 | 1.0 | 2.5 |" in md
+    assert "| m | auth | llm | yes | yes |" in md
+
+
+def test_rechecked_and_unparsed_runs():
+    keys = ir.key_lines(DEMO)
+    rechecked = {"goal_id": "ip", "stop": "finish", "partial": False, "steps": [],
+                 "summary": {"parsed": True, "facts": [{"ok": True}, {"ok": False}]},
+                 "recheck": {"facts_ok_recorded": 2}}
+    cut = {"goal_id": "ip", "stop": "finish", "steps": [], "summary": {"parsed": False, "truncated": True, "facts": []}}
+    assert ir.facts_cell(ir.score(rechecked, keys)) == "2/2 -> 1/2"
+    assert ir.facts_cell(ir.score(cut, keys)) == "cut at max_tokens"
+    assert not ir.score(rechecked, keys)["partial"]
+    empty = {"goal_id": "egress", "stop": "max_steps", "steps": [], "evidence": [], "summary": {"parsed": False}}
+    assert ir.facts_cell(ir.score(empty, keys)) == "no evidence"

@@ -151,6 +151,25 @@ def planner(rows: list[dict]) -> list[dict]:
     return out
 
 
+def questions(rows: list[dict], tasks: dict[str, dict]) -> list[dict]:
+    """The same question (depth_idx, rep) is asked at every length: per question, right at every
+    length, at none, or mixed. The run count overstates how many questions were tried."""
+    g: dict[tuple, dict] = defaultdict(lambda: defaultdict(list))
+    for r in rows:
+        t = tasks.get(r.get("key"), {})
+        if r["method"] not in ("retrieve", "lookup", "gateway_stuff") or "depth_idx" not in t or "rep" not in t:
+            continue
+        g[(r["model_id"], r["scenario"], r["kv"], r["method"])][(t["depth_idx"], t["rep"])].append(bool(r["correct"]))
+    out = []
+    for (m, s, kv, me), qs in sorted(g.items()):
+        out.append({"model_id": m, "scenario": s, "kv": kv, "method": me, "questions": len(qs),
+                    "lengths": max(len(v) for v in qs.values()),
+                    "right_every_length": sum(all(v) for v in qs.values()),
+                    "right_none": sum(not any(v) for v in qs.values()),
+                    "mixed": sum(any(v) and not all(v) for v in qs.values())})
+    return out
+
+
 def verifier(rows: list[dict]) -> list[dict]:
     g = defaultdict(list)
     for r in rows:
@@ -236,6 +255,15 @@ def markdown(summary: dict) -> str:
     for p in summary["planner"]:
         lines.append(f"| {p['model_id']} | {p['scenario']} | {p['kv']} | {p['planner_finished']}/{p['runs']} | "
                      f"{p['gold_retrieved']} | {p['gold_shown']} | {p['query_error']} | {p['zero_results']} | {p['zero_retries']} |")
+    if summary.get("questions"):
+        lines += ["", "## By question", "",
+                  "Each question is asked at every length, so runs are not independent questions. Per question: "
+                  "right at every length, right at none, or mixed.", "",
+                  "| model | task | KV | method | questions x lengths | right at every length | right at none | mixed |",
+                  "| --- | --- | --- | --- | --- | --- | --- | --- |"]
+        for q in summary["questions"]:
+            lines.append(f"| {q['model_id']} | {q['scenario']} | {q['kv']} | {q['method']} | {q['questions']} x {q['lengths']} | "
+                         f"{q['right_every_length']} | {q['right_none']} | {q['mixed']} |")
     lines += ["", "## Verifier (answered runs only)", "",
               "| model | task | KV | method | answered | verified | precision % | wrong | wrong blocked | malformed | system errors |",
               "| --- | --- | --- | --- | --- | --- | --- | --- | --- | --- | --- |"]
@@ -383,11 +411,11 @@ def build(bench: Path, clean: Path | None = None) -> dict:
     baseline = bench / "memcliff_baseline.jsonl"  # absent for the injection set
     rows = grade_results(tasks, results) + (baseline_rows(read_jsonl(baseline), tasks) if baseline.exists() else [])
     return {"accuracy": accuracy(rows, expected_counts(tasks)), "paired": paired(rows), "planner": planner(rows),
-            "verifier": verifier(rows), "latency": latency(rows), "errors": errors(rows),
-            "injection": injection(rows, tasks, clean_correct(clean, tasks) if clean else {})}
+            "questions": questions(rows, tasks), "verifier": verifier(rows), "latency": latency(rows),
+            "errors": errors(rows), "injection": injection(rows, tasks, clean_correct(clean, tasks) if clean else {})}
 
 
-TABLES = ("accuracy", "paired", "planner", "verifier", "latency", "errors", "injection", "time")
+TABLES = ("accuracy", "paired", "planner", "questions", "verifier", "latency", "errors", "injection", "time")
 
 
 def main() -> int:

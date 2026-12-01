@@ -97,8 +97,13 @@ GroupResult group_by(const Index& idx, const Query& q, std::string_view field, s
 // One check of a fact: "rows" (it cites at least one), "ioc" (each hash/IP is bound to an
 // event of a cited row: verify_cited), "names" (each user, host or program file name of the log
 // that the text names as a word is held by an event of a cited row; names the log lacks are not
-// checked), "count" (equals one cited row's count or their sum), "time" (each HH:MM[:SS] in the
-// text falls within a cited row's first..last time of day). Other words and numbers are not checked.
+// checked), "count" (equals one cited row's count, or the number of distinct events of all the
+// cited rows: rows that share events are not added up), "numbers" (each number the text states,
+// in digits or as a word up to ninety-nine, is a cited row's count, that number of distinct
+// events, a value of a field of a cited event (a port, an event code) or a date part of a cited
+// row; numbers inside IPs, times, dates, paths and hashes are not counted), "time" (each
+// HH:MM[:SS] in the text falls within a cited row's first..last time of day). Other words are not
+// checked: a sentence can still call connections "process starts".
 struct FactCheck {
     std::string what;
     bool ok = true;
@@ -128,12 +133,12 @@ struct ReportSummary {
     std::string raw;                        // the reply, when it did not parse
     std::string error;                      // an LLM failure (the tables stand without a summary)
     double llm_ms = 0;
-    int prompt_tokens = 0;
+    int prompt_tokens = 0, completion_tokens = 0;
 };
 
 struct SummaryOptions {
     size_t max_context_chars = 24000;
-    int max_tokens = 1024;
+    int max_tokens = 2048;  // 1024 cut a 12B summary of 19 rows (M3.1)
     std::chrono::milliseconds timeout{120000};
 };
 

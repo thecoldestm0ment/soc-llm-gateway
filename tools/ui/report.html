@@ -152,7 +152,7 @@ function render(j) {
   let h = `<section class="panel"><div class="row" style="margin:0;justify-content:space-between"><div class="meta">${esc(r.from)} to ${esc(r.to)} · ${r.events_in_scope} events in scope · ${r.timeline.length} timeline rows · ${r.iocs.length} IOCs</div>
     ${mdButtons}</div></section>`;
   h += summaryHtml(j.summary);
-  h += `<section class="panel"><h2>Timeline</h2>` + rowsTable(r.timeline);
+  h += `<section class="panel"><h2>Timeline (grouped)</h2><div class="meta">One row per group of repeated events, from its first to its last time. Rows overlap: to know which happened first, open the events.</div>` + rowsTable(r.timeline);
   if (!r.timeline.length) h += `<div class="meta">No process, connection or login events in this window.</div>`;
   if (r.rows_cut.length) h += `<div class="meta">Not shown (over the per-kind cap): ${esc(r.rows_cut.map(c => c.rows + " " + (KIND[c.kind] || c.kind) + " rows").join(", "))}.</div>`;
   h += `</section><section class="panel"><h2>IOCs (hashes and IPs)</h2><div class="scroll"><table><tr><th>value</th><th>type</th><th>fields</th><th>events</th><th>first</th><th>last</th><th>first events</th></tr>` +
@@ -170,14 +170,22 @@ function stepNote(s) {
   if (s.error) return `<span class="step-err">refused: ${esc(s.error)}</span>`;
   if (s.repeats) return `<span class="step-err">same as step ${s.repeats}, not run again</span>`;
   if (s.tool === "finish") return "finished";
-  return `${s.total} events` + (s.rows ? `, rows ${refs(Array.from({length: s.rows}, (_, k) => s.first_row + k))}` : "");
+  return `${s.total} events` + (s.rows ? `, rows ${refs(Array.from({length: s.rows}, (_, k) => s.first_row + k))}` : "") +
+    (s.outside_window ? ` <span class="step-err">outside the investigation window</span>` : "");
+}
+
+const STOP = {finish: "the model chose to finish", max_steps: "the step limit was reached", budget: "the result budget was reached",
+              llm_error: "the LLM failed", playbook_done: "the playbook ran"};
+// What the stop means for the findings: never "nothing else happened".
+function stopNote(j) {
+  if (j.partial) return `Partial investigation: ${STOP[j.stop] || j.stop}${j.error ? " (" + j.error + ")" : ""}. The findings cover only what these steps found; they do not mean nothing else happened.`;
+  if (j.stop === "finish") return "The model chose to stop. That is its own judgment: it does not mean every part of the incident was found.";
+  return "";
 }
 
 function renderInvestigation(j) {
-  const STOP = {finish: "the model finished", max_steps: "the step limit was reached", budget: "the result budget was reached",
-                llm_error: "the LLM failed: " + j.error, playbook_done: "the playbook ran"};
-  let h = `<section class="panel"><div class="row" style="margin:0;justify-content:space-between"><div class="meta">${esc(j.mode === "llm" ? "LLM picks each step" : j.mode)} · ${j.steps.length} steps · stopped: ${esc(STOP[j.stop] || j.stop)} · ${j.llm_calls} LLM calls · ${j.prompt_tokens} prompt tokens · ${Math.round(j.total_ms)} ms</div>
-    ${mdButtons}</div></section>`;
+  let h = `<section class="panel"><div class="row" style="margin:0;justify-content:space-between"><div class="meta">${esc(j.mode === "llm" ? "LLM picks each step" : j.mode)} · ${j.steps.length} steps · stopped: ${esc(STOP[j.stop] || j.stop)} · ${j.llm_calls} LLM calls · ${j.prompt_tokens} prompt + ${j.completion_tokens ?? 0} output tokens · ${Math.round(j.total_ms)} ms</div>
+    ${mdButtons}</div>${stopNote(j) ? `<div class="${j.partial ? "step-err" : "meta"}" style="margin-top:8px">${esc(stopNote(j))}</div>` : ""}</section>`;
   h += `<section class="panel"><h2>Steps</h2><div class="scroll"><table><tr><th>#</th><th>tool</th><th>why</th><th>query</th><th>result</th></tr>` +
     j.steps.map(s => `<tr><td>${s.n}</td><td class="mono">${esc(s.tool || "?")}${s.field ? " by " + esc(s.field) : ""}</td><td>${esc(s.why)}</td>
       <td class="mono">${esc(describe(s.query))}</td><td>${stepNote(s)}</td></tr>`).join("") + `</table></div></section>`;
@@ -189,10 +197,11 @@ function renderInvestigation(j) {
 }
 
 function investigationMarkdown(j) {
-  let m = `# Investigation\n\nGoal: ${j.goal}\nMode: ${j.mode}. Stopped: ${j.stop}. ${j.llm_calls} LLM calls, ${j.prompt_tokens} prompt tokens.\n` +
-    `The gateway ran every step and kept the rows it returned as evidence; facts marked "checked" had their IOCs, names, counts and times matched to the rows they cite.\n`;
+  let m = `# Investigation\n\nGoal: ${j.goal}\nMode: ${j.mode}. Stopped: ${STOP[j.stop] || j.stop}. ${j.llm_calls} LLM calls, ${j.prompt_tokens} prompt and ${j.completion_tokens ?? 0} output tokens.\n` +
+    (stopNote(j) ? `\n**${stopNote(j)}**\n` : "") +
+    `\nThe gateway ran every step and kept the rows it returned as evidence; facts marked "checked" had their IOCs, names, counts, numbers and times matched to the rows they cite.\n`;
   m += `\n## Steps\n\n| # | tool | why | query | result |\n| --- | --- | --- | --- | --- |\n` +
-    j.steps.map(s => `| ${s.n} | ${s.tool}${s.field ? " by " + s.field : ""} | ${cell(s.why)} | ${cell(describe(s.query))} | ${cell(s.error ? "refused: " + s.error : s.repeats ? "repeat of " + s.repeats : s.tool === "finish" ? "finished" : s.total + " events, rows " + (s.rows ? s.first_row + "-" + (s.first_row + s.rows - 1) : "none"))} |`).join("\n") + "\n";
+    j.steps.map(s => `| ${s.n} | ${s.tool}${s.field ? " by " + s.field : ""} | ${cell(s.why)} | ${cell(describe(s.query))} | ${cell((s.error ? "refused: " + s.error : s.repeats ? "repeat of " + s.repeats : s.tool === "finish" ? "finished" : s.total + " events, rows " + (s.rows ? s.first_row + "-" + (s.first_row + s.rows - 1) : "none")) + (s.outside_window ? "; outside the investigation window" : ""))} |`).join("\n") + "\n";
   m += findingsMarkdown(j.summary);
   m += `\n## Evidence\n\n| # | time | count | kind | what |\n| --- | --- | --- | --- | --- |\n` +
     j.evidence.map(x => `| ${x.n} | ${cell(when(x))} | ${x.count} | ${KIND[x.kind] || x.kind} | ${cell(x.text)} |`).join("\n") + "\n";
@@ -219,7 +228,7 @@ function markdown(j) {
   let m = `# Incident report\n\nWindow: ${r.from} to ${r.to}. Events in scope: ${r.events_in_scope}.\n` +
     `Tables come from the index (no LLM). Facts marked "checked" had their IOCs, names, counts and times matched to the rows they cite; other words are not checked, and neither are hypotheses.\n`;
   m += findingsMarkdown(j.summary);
-  m += `\n## Timeline\n\n| # | time | count | kind | what | events |\n| --- | --- | --- | --- | --- | --- |\n` +
+  m += `\n## Timeline (grouped)\n\nOne row per group of repeated events, from its first to its last time. Rows overlap: the table does not order the events of different rows.\n\n| # | time | count | kind | what | events |\n| --- | --- | --- | --- | --- | --- |\n` +
     r.timeline.map(x => `| ${x.n} | ${cell(when(x))} | ${x.count} | ${KIND[x.kind] || x.kind} | ${cell(x.text)} | ${x.events.join(" ")}${x.events_more ? " +" + x.events_more : ""} |`).join("\n") + "\n";
   m += `\n## IOCs\n\n| value | type | fields | events | first | last |\n| --- | --- | --- | --- | --- | --- |\n` +
     r.iocs.map(i => `| ${cell(i.value)} | ${i.type} | ${cell(i.fields.join(", "))} | ${i.events} | ${cell(i.first)} | ${cell(i.last)} |`).join("\n") + "\n";
