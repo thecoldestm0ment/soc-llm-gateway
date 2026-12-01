@@ -18,7 +18,8 @@ struct QueryResult {
     size_t total = 0;           // matches before the limit
 };
 
-// Filters are ANDed. eq: Index::find semantics (hash/IP fields lowercase, others exact);
+// Filters are ANDed. eq: Index::find semantics (hash/IP fields lowercase, others exact), except
+// on time fields under TimeMatch::normalized, read as times (is_time_field, read_time_value);
 // in: any of the values as eq; prefix / contains: case-insensitive on the field's value; an
 // event matches a filter if any of its fields with that name matches. time, both ends
 // included: by Query::time_match, read as times (Index::time, read_time_range; throws

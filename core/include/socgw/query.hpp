@@ -61,6 +61,15 @@ std::optional<TimeMatch> parse_time_match(std::string_view s);
 // why, e.g. `time.from "yesterday": not a time: write ISO 8601, ...`, or for a backwards range.
 std::pair<LogTime, LogTime> read_time_range(const TimeRange& t);
 
+// Fields whose eq/in values are times (process.start; @timestamp, which is not a filter field).
+// With TimeMatch::normalized a value covers what it writes ("21:11:19" the whole second,
+// "21:11:19.01" the instant .010000), so the log's own digits do not matter: M3 run, Llama
+// copied "21:11:19.010" as "21:11:19.01". prefix and contains stay text operations.
+bool is_time_field(std::string_view field);
+
+// A time-field value read as [from, to]. Throws QueryError naming the field and why.
+std::pair<LogTime, LogTime> read_time_value(std::string_view field, const std::string& value);
+
 inline constexpr int kMaxLimit = 50;
 inline constexpr size_t kMaxFilters = 8;
 inline constexpr size_t kMaxValues = 16;
@@ -68,7 +77,8 @@ inline constexpr size_t kMaxValues = 16;
 // Throws QueryError naming what is wrong: an unknown key, field or op; values missing, or more
 // than one for a non-"in" op; limit outside 1..kMaxLimit; a query with neither filters nor
 // time (it would select every event); with TimeMatch::normalized, a time that read_time_range
-// refuses. The query's time_match is `tm`.
+// or read_time_value refuses. A filter on @timestamp is refused with a pointer to "time". The
+// query's time_match is `tm`.
 Query parse_query(const nlohmann::json& j, TimeMatch tm = TimeMatch::normalized);
 
 nlohmann::json to_json(const Query& q);

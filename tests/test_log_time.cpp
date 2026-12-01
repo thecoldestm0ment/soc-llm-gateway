@@ -157,6 +157,68 @@ TEST_CASE("text_time_match_is_the_m2_behaviour") {
     CHECK(check_filters(idx, q).time_matches == 1u);
 }
 
+namespace {
+// two process creations whose process.start (UtcTime) Sysmon writes with three fraction digits
+Index starts_index() {
+    std::vector<Event> e;
+    const char* starts[] = {"2019-07-29 21:11:19.010", "2019-07-29 21:11:20.500"};
+    const char* pids[] = {"6160", "7000"};
+    for (uint32_t i = 0; i < 2; ++i)
+        e.push_back(make_event_from_sysmon(i, i, "synthetic",
+                                           {{"SystemTime", "2019-07-29 21:11:2" + std::to_string(i) + ".104000"},
+                                            {"EventID", "1"},
+                                            {"UtcTime", starts[i]},
+                                            {"ProcessId", pids[i]},
+                                            {"Image", R"(C:\Windows\SysWOW64\wscript.exe)"}}));
+    return Index::build(std::move(e));
+}
+
+Query start_is(Op op, std::vector<std::string> values) {
+    Query q;
+    q.filters = {{"process.start", op, std::move(values)}};
+    q.limit = kMaxLimit;
+    return q;
+}
+}  // namespace
+
+TEST_CASE("time_field_eq_compares_as_times") {
+    // M3 run: Llama copied "21:11:19.010" from the question as "21:11:19.01" and found nothing
+    const auto idx = starts_index();
+    CHECK(run_query(idx, start_is(Op::eq, {"2019-07-29 21:11:19.01"})).ids == Ids{0});
+    CHECK(run_query(idx, start_is(Op::eq, {"2019-07-29T21:11:19.010Z"})).ids == Ids{0});
+    CHECK(run_query(idx, start_is(Op::eq, {"2019-07-29 21:11:19"})).ids == Ids{0});        // a second covers the second
+    CHECK(run_query(idx, start_is(Op::eq, {"2019-07-29 21:11:19.011"})).ids.empty());      // written digits are exact
+    CHECK(run_query(idx, start_is(Op::in, {"2019-07-29 21:11:19.01", "2019-07-29 21:11:20.5"})).ids == Ids{0, 1});
+    auto with_pid = start_is(Op::eq, {"2019-07-29 21:11:19.01"});
+    with_pid.filters.push_back({"process.pid", Op::eq, {"6160"}});  // seeded from the index
+    CHECK(run_query(idx, with_pid).ids == Ids{0});
+    CHECK(check_filters(idx, start_is(Op::eq, {"2019-07-29 21:11:19.01"})).filters.at(0).matches == 1);
+    auto m2 = start_is(Op::eq, {"2019-07-29 21:11:19.01"});
+    m2.time_match = TimeMatch::text;  // the M2 baseline compares text
+    CHECK(run_query(idx, m2).ids.empty());
+}
+
+TEST_CASE("time_field_value_must_be_a_time") {
+    json q = {{"filters", {{{"field", "process.start"}, {"op", "eq"}, {"values", {"yesterday"}}}}},
+              {"answer_field", nullptr},
+              {"limit", 5}};
+    CHECK_THROWS_WITH_AS(parse_query(q), doctest::Contains("process.start \"yesterday\""), QueryError);
+    CHECK_NOTHROW(parse_query(q, TimeMatch::text));
+    q["filters"][0]["op"] = "prefix";  // prefix and contains stay text operations
+    CHECK_NOTHROW(parse_query(q));
+}
+
+TEST_CASE("timestamp_is_not_a_filter_field") {
+    // M3 run: Llama wrote @timestamp in [from, to] (and eq, prefix) instead of a time range
+    const json q = {{"filters", {{{"field", "@timestamp"}, {"op", "in"}, {"values", {"2019-03-12", "2019-03-13"}}}}},
+                    {"answer_field", nullptr},
+                    {"limit", 5}};
+    CHECK_THROWS_WITH_AS(parse_query(q), doctest::Contains("\"time\""), QueryError);
+    const auto& fields = query_json_schema()["properties"]["filters"]["items"]["properties"]["field"]["enum"];
+    CHECK(std::find(fields.begin(), fields.end(), "@timestamp") == fields.end());
+    CHECK(std::find(fields.begin(), fields.end(), "process.start") != fields.end());
+}
+
 TEST_CASE("index_reads_each_event_time") {
     auto idx = lines_index({fx::line_proc_a(), "not a log line", fx::line_proc_a("not-a-time")});
     REQUIRE(idx.time(0));

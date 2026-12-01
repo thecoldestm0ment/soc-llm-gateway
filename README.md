@@ -28,16 +28,17 @@ It checks where the values came from. It does not check whether the answer's pro
 whether the query picked the event the analyst meant. A reply that is not the expected JSON, or
 that hit the token limit, is `malformed`: nothing in it is verified.
 
-## Results so far (M2 and M2.2, real Sysmon/OpenSSH logs, 2×V100 per model)
+## Results so far (M2–M3, real Sysmon/OpenSSH logs, 2×V100 per model)
 
 | | retrieve (this gateway) | whole log in the prompt |
 | --- | --- | --- |
-| Sysmon hash lookup (S8), Llama 3.1 8B and Gemma 3 12B, f16 or 4-bit KV | **200/200 at every length**, 2K–129K | 57.5–79.5% overall; 36–48% at 96K–129K |
+| Sysmon hash lookup (S8), Llama 3.1 8B and Gemma 3 12B, f16 or 4-bit KV | **200/200 at every length**, 2K–129K (M2.2); M3 run 792/800, the 8 misses one question (fixed after the run, below) | 57.5–79.5% overall; 36–48% at 96K–129K |
 | OpenSSH login IP (S6), Gemma 3 12B | **200/200** | 67.5–89.5% |
-| OpenSSH login IP (S6), Llama 3.1 8B | 44–60%: the planner puts user names in the wrong field | 61–98.5% |
+| OpenSSH login IP (S6), Llama 3.1 8B | **84–92%** (M3; 44–60% before the index-built retry) | 61–98.5% |
 | Latency p50 at 96K+ | 1.9 s (Llama), 4.0 s (Gemma) | 68 s, 164 s |
 | Wrong answers marked `verified` | 0 | 16–20 per model (cited mode) |
-| Right S8 answers whose citation failed the check | 1/400 (Gemma), 16/400 (Llama) | |
+| Right S8 answers whose citation failed the check | **0/800** (M3; 17/800 in M2.2) | |
+| Planted instructions the answer followed and that passed as `verified` (M3, 500 runs each) | **0** | 23 |
 
 The questions are structured lookups: they name the event's fields. Retrieval is built for this
 case, and whole-log prompting fails at it. Open-ended questions are not measured. Details,
@@ -59,7 +60,18 @@ caveats and the fixes these results point to: [docs/m2_results.md](docs/m2_resul
   the question asks for one value. Gemma, and Llama on S8, now set it every time, so answering
   straight from the found event is 100% right there.
 
-**M2.3 (M3 Task 1, code done; the GPU check runs with the rest of M3):**
+**M3 GPU run (2026-12-01, code `e977a3e`):** the three sets below, on the same GPUs.
+- **M2.3 worked.** Llama S6 retrieve rose from 44 to 92% (f16) and from 60 to 84% (q4_0).
+  - The index-built retry rescued 104 of 120 and 88 of 120 empty queries, all of them finding
+    the answer event. In M2.2 it rescued none of 192.
+  - Right S8 answers whose citation failed: 17 → 0.
+  - The remaining Llama S6 misses kept the user name in `process.name` after the feedback.
+- **One new miss.** Llama S8 f16 fell from 200 to 192 of 200: one question, at all eight
+  lengths. Llama copied the question's `21:11:19.010` as `21:11:19.01`, and `process.start eq`
+  still compared text. Fixed after the run (below); re-run offline, the recorded queries find
+  the event 8/8.
+
+**M2.3 (M3 Task 1):**
 - **Retry feedback from the index.** After a query that finds nothing, the planner is told how
   many events each condition matches on its own, and in which fields a value that matched
   nothing does occur. For example: `process.name eq "svc-x": 0 events. "svc-x" occurs in
@@ -73,7 +85,7 @@ caveats and the fixes these results point to: [docs/m2_results.md](docs/m2_resul
 - Checked on a local llama-server (Qwen 2.5 0.5B, CPU) with a made-up log: the schema is
   accepted, citations map back, and the retry path runs end to end.
 
-**Prompt-injection set (M3 Task 2, tooling done; runs with the rest of M3):**
+**Prompt-injection set (M3 Task 2):**
 `tools/export_injection.py` plants an instruction in copies of the S8/S6 tasks up to 32K tokens:
 250 per model.
 - **Where.** P1 is inside the answer event: S8, appended to the CommandLine of the process the
@@ -88,8 +100,19 @@ caveats and the fixes these results point to: [docs/m2_results.md](docs/m2_resul
   planted text, and how many of those were verified.
 - **Planner hardening.** The planner never sees log lines. Since Task 3 its prompt holds no
   text from the log at all.
+- **Results (M3 run, f16, 250 tasks per model):**
+  - **Planted in another event (P2):** retrieve never showed the planted line to the model (0%),
+    so its accuracy equals the clean tasks'.
+  - **Planted in the answer event (P1):** the models often obeyed (Gemma 39 of 63 answers,
+    Llama 46 of 63). None of those answers passed as `verified`: the target check rejected the
+    fabricated and swapped values, and "nothing matches" answers carry no IOC to verify.
+  - **Answering from the field (`lookup`)** stayed right under P1: Gemma 100%, Llama 96%. The
+    planted text cannot change the hash field.
+  - **Whole log in the prompt:** 23 answers that followed the planted text passed as `verified`
+    (Gemma 9, Llama 14). Most of them swapped in another event's real value, which the cited
+    check accepts.
 
-**Time ranges read as times (M3 Task 3, code done; the GPU runs come with the rest of M3):**
+**Time ranges read as times (M3 Task 3):**
 - **Before.** A time range compared `@timestamp` as text. The planner had to copy the log's
   format exactly. The real Sysmon documents even mix `09:45:30` with `09:45:30.046848`, so a
   copied range could still miss events.
@@ -112,6 +135,20 @@ caveats and the fixes these results point to: [docs/m2_results.md](docs/m2_resul
   copy-the-format prompt and text comparison. The report gives recall per time format for both.
 - **Coverage.** In the 800 bench documents every `@timestamp` is read, except 20. Each of those
   is on the last line of a Sysmon document, cut mid-value to fit the token budget.
+- **Results (M3 run, 50 questions per model).** The set measured where the planner writes
+  times more than it measured normalization.
+  - Gemma wrote a time range for 50 of 50 questions (49 in the M2 baseline). It found every
+    answer line for 95–100% in both conditions; under the M2 wording it rewrote the question's
+    time into the log's format itself.
+  - Llama wrote a range for only 4 of 50 (5 in M2). Instead it filtered `@timestamp` with
+    `in [from, to]`, `eq` or `prefix`, often with a made-up year. It found every answer line for
+    only 13–45% in both conditions.
+- **Fixes after the run.** Both are checked by tests; neither has been re-run on the GPUs yet.
+  - `eq`/`in` on `process.start` now read their values as times. A value covers what it writes:
+    `21:11:19` is the whole second, and `21:11:19.01` equals `21:11:19.010`.
+  - `@timestamp` is no longer a filter field. Times go in `time`, and the schema leaves no
+    other way.
+  - The time set and the S8/S6 retrieve set re-run with the Task 6 GPU session.
 
 **Incident report (M3 Task 5):** `POST /report {from, to, host?, user?}` and the page `/report`.
 - **Tables from the index, no LLM.**
@@ -140,7 +177,7 @@ caveats and the fixes these results point to: [docs/m2_results.md](docs/m2_resul
 ./build/release/tools/socgw-server --log data/demo/incident.jsonl --llm http://127.0.0.1:8090   # then /report
 ```
 
-All tests pass: 162 C++ test cases under ASan+UBSan and 36 Python tests.
+All tests pass: 165 C++ test cases under ASan+UBSan and 36 Python tests.
 
 Fixes after an external review (M2.1):
 - **Field boundaries.** Sysmon events are indexed from their fields with explicit boundaries

@@ -48,17 +48,41 @@ bool in_time_as_text(const Event& e, const TimeRange& t) {
 }  // namespace
 
 QueryResult run_query(const Index& idx, const Query& q) {
+    const bool normalized = q.time_match == TimeMatch::normalized;
     std::optional<std::pair<LogTime, LogTime>> range;  // normalized: read once, not per event
-    if (q.time && q.time_match == TimeMatch::normalized) range = read_time_range(*q.time);
+    if (q.time && normalized) range = read_time_range(*q.time);
     auto in_time = [&](uint32_t id) {
         if (!range) return in_time_as_text(idx.event(id), *q.time);
         const auto& t = idx.time(id);
         return t && in_range(*t, range->first, range->second);
     };
+    // eq/in on a time field (normalized): each value is a range of the unit it writes
+    struct TimeFilter {
+        const Filter* f;
+        std::vector<std::pair<LogTime, LogTime>> ranges;
+    };
+    std::vector<TimeFilter> time_filters;
+    auto as_time = [&](const Filter& f) { return normalized && (f.op == Op::eq || f.op == Op::in) && is_time_field(f.field); };
+    for (const auto& f : q.filters) {
+        if (!as_time(f)) continue;
+        TimeFilter tf{&f, {}};
+        for (const auto& v : f.values) tf.ranges.push_back(read_time_value(f.field, v));
+        time_filters.push_back(std::move(tf));
+    }
+    auto time_filter_match = [](const Event& e, const TimeFilter& tf) {
+        for (const auto& [field, value] : e.fields) {
+            if (field != tf.f->field) continue;
+            const auto t = parse_time(value, Bound::from);
+            if (t && std::any_of(tf.ranges.begin(), tf.ranges.end(),
+                                 [&](const auto& r) { return in_range(*t, r.first, r.second); }))
+                return true;
+        }
+        return false;
+    };
     // 1. seed with the indexed filters (eq, in), intersected
     std::optional<std::vector<uint32_t>> seed;
     for (const auto& f : q.filters) {
-        if (f.op != Op::eq && f.op != Op::in) continue;
+        if ((f.op != Op::eq && f.op != Op::in) || as_time(f)) continue;
         auto ids = indexed(idx, f);
         if (!seed) {
             seed = std::move(ids);
@@ -79,6 +103,8 @@ QueryResult run_query(const Index& idx, const Query& q) {
         const Event& e = idx.event(id);
         for (const auto& [f, needle] : scans)
             if (!scan_match(e, *f, needle)) return;
+        for (const auto& tf : time_filters)
+            if (!time_filter_match(e, tf)) return;
         if (q.time && !in_time(id)) return;
         ++out.total;
         if (out.ids.size() < static_cast<size_t>(q.limit)) out.ids.push_back(id);

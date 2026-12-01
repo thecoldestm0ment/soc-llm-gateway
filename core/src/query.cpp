@@ -40,8 +40,10 @@ Op parse_op(const std::string& s) {
 }  // namespace
 
 const std::vector<std::string_view>& query_fields() {
+    // no @timestamp: times go in "time" (M3 run: Llama put both ends of a range in an
+    // @timestamp "in" filter, with a made-up year, instead of writing a range)
     static const std::vector<std::string_view> f = {
-        "@timestamp", "event.code", "host.name", "user.name",
+        "event.code", "host.name", "user.name",
         "process.executable", "process.pid", "process.start", "process.command_line",
         "process.parent.executable", "process.parent.pid",
         "process.hash.md5", "process.hash.sha1", "process.hash.sha256",
@@ -125,6 +127,19 @@ std::pair<LogTime, LogTime> read_time_range(const TimeRange& t) {
     return {from, to};
 }
 
+bool is_time_field(std::string_view field) { return field == "process.start" || field == "@timestamp"; }
+
+std::pair<LogTime, LogTime> read_time_value(std::string_view field, const std::string& value) {
+    std::string why;
+    const auto from = parse_time(value, Bound::from, &why);
+    const auto to = from ? parse_time(value, Bound::to, &why) : std::nullopt;
+    if (!from || !to) {
+        const std::string shown = value.size() > 60 ? value.substr(0, 60) + "..." : value;
+        throw QueryError(std::string(field) + " \"" + shown + "\": " + why);
+    }
+    return {*from, *to};
+}
+
 Query parse_query(const nlohmann::json& j, TimeMatch tm) {
     if (!j.is_object()) throw QueryError("the query must be a JSON object");
     only_keys(j, {"filters", "time", "answer_field", "limit"}, "the query");
@@ -141,6 +156,8 @@ Query parse_query(const nlohmann::json& j, TimeMatch tm) {
                 throw QueryError("a filter needs field, op and values");
             Filter flt;
             flt.field = as_string(item["field"], "field");
+            if (flt.field == "@timestamp")
+                throw QueryError("@timestamp is not a filter field: put times in \"time\": {\"from\": ..., \"to\": ...}");
             if (!contains(query_fields(), flt.field)) throw QueryError("field \"" + flt.field + "\" is not allowed");
             flt.op = parse_op(as_string(item["op"], "op"));
             const auto& vals = item["values"];
@@ -149,6 +166,8 @@ Query parse_query(const nlohmann::json& j, TimeMatch tm) {
             if (flt.op != Op::in && vals.size() != 1)
                 throw QueryError(std::string("op ") + std::string(to_string(flt.op)) + " takes exactly one value");
             for (const auto& v : vals) flt.values.push_back(as_string(v, "a value"));
+            if (tm == TimeMatch::normalized && (flt.op == Op::eq || flt.op == Op::in) && is_time_field(flt.field))
+                for (const auto& v : flt.values) read_time_value(flt.field, v);  // throws with the reason
             q.filters.push_back(std::move(flt));
         }
     }
