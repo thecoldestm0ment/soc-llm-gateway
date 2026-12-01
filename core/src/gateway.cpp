@@ -13,9 +13,9 @@ double ms_since(Clock::time_point t0) {
 }
 
 // The planner's query, or the reason it was rejected.
-std::optional<Query> try_parse(const std::string& content, std::string& error) {
+std::optional<Query> try_parse(const std::string& content, std::string& error, TimeMatch tm) {
     try {
-        return parse_query(nlohmann::json::parse(content));
+        return parse_query(nlohmann::json::parse(content), tm);
     } catch (const QueryError& e) {
         error = e.what();
     } catch (const nlohmann::json::exception& e) {
@@ -44,9 +44,10 @@ void reason(Llm& llm, AskResult& r, const Context& ctx, std::chrono::millisecond
     r.answer = parse_answer(c.content, r.shown);
 }
 
-// An @timestamp of the log, so the planner writes time ranges in the log's own format. It is
-// the only log text in the planner's prompt, so it passes only if it looks like a time: digits
-// and separators, at most 40 characters (else the default example is used).
+// M2 baseline only (TimeMatch::text): an @timestamp of the log, so the planner writes time
+// ranges in the log's own format. It is the only log text in that planner prompt, so it passes
+// only if it looks like a time: digits and separators, at most 40 characters (else the default
+// example is used).
 std::string_view timestamp_example(const Index& idx) {
     auto looks_like_time = [](std::string_view v) {
         if (v.empty() || v.size() > 40) return false;
@@ -99,6 +100,7 @@ AskResult ask(Llm& llm, const Index& idx, std::string_view question, Mode mode, 
     const auto t_start = Clock::now();
     AskResult r;
     r.mode = mode;
+    r.time_match = opt.time_match;
     auto fail = [&](const char* stage, const LlmError& e) {
         r.error = StageError{stage, e.kind, e.status, e.what()};
         r.timings.total_ms = ms_since(t_start);
@@ -128,7 +130,8 @@ AskResult ask(Llm& llm, const Index& idx, std::string_view question, Mode mode, 
     }
 
     // 1. plan, with one retry on a rejected query
-    auto messages = planner_messages(question, timestamp_example(idx));
+    const TimeMatch tm = opt.time_match;
+    auto messages = planner_messages(question, tm, tm == TimeMatch::text ? timestamp_example(idx) : std::string_view());
     std::string error, last_reply;
     auto plan_call = [&] {
         auto c = call(llm, messages, query_json_schema(), opt.plan_max_tokens, opt.plan_timeout);
@@ -141,7 +144,7 @@ AskResult ask(Llm& llm, const Index& idx, std::string_view question, Mode mode, 
     try {
         for (int attempt = 0; attempt < 2 && !r.query; ++attempt) {
             auto c = plan_call();
-            r.query = try_parse(c.content, error);
+            r.query = try_parse(c.content, error, tm);
             if (!r.query) {
                 messages.push_back({"assistant", c.content});
                 messages.push_back({"user", "That query was rejected: " + error + "\nReply with a corrected query (JSON only)."});
@@ -173,7 +176,7 @@ AskResult ask(Llm& llm, const Index& idx, std::string_view question, Mode mode, 
         try {
             auto c = plan_call();
             std::string second_error;
-            if (auto second = try_parse(c.content, second_error)) {  // else keep the first query
+            if (auto second = try_parse(c.content, second_error, tm)) {  // else keep the first query
                 t_q = Clock::now();
                 r.retrieved = run_query(idx, *second);
                 r.timings.query_ms += ms_since(t_q);
@@ -231,6 +234,7 @@ nlohmann::json to_json(const AskResult& r, const Index& idx) {
     const auto& t = r.timings;
     return {
         {"mode", std::string(to_string(r.mode))},
+        {"time_match", std::string(to_string(r.time_match))},
         {"verdict", std::string(to_string(r.verification.verdict))},
         {"error", error},
         {"answer",

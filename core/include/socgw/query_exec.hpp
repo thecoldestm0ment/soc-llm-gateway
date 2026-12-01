@@ -20,9 +20,10 @@ struct QueryResult {
 
 // Filters are ANDed. eq: Index::find semantics (hash/IP fields lowercase, others exact);
 // in: any of the values as eq; prefix / contains: case-insensitive on the field's value; an
-// event matches a filter if any of its fields with that name matches. time: @timestamp
-// compared as strings, both ends included, so from/to must use the log's own format
-// (ISO 8601 with "Z" for Sysmon SystemTime).
+// event matches a filter if any of its fields with that name matches. time, both ends
+// included: by Query::time_match, read as times (Index::time, read_time_range; throws
+// QueryError for a time it cannot read, which parse_query has already refused) or, for the M2
+// baseline, @timestamp compared as text.
 QueryResult run_query(const Index& idx, const Query& q);
 
 // Why a query found nothing, for the planner's retry (M2.2: an 8B planner put user names in

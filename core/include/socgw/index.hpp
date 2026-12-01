@@ -3,6 +3,7 @@
 #include <cstddef>
 #include <cstdint>
 #include <functional>
+#include <optional>
 #include <span>
 #include <string>
 #include <string_view>
@@ -10,6 +11,7 @@
 #include <vector>
 
 #include "socgw/event.hpp"
+#include "socgw/log_time.hpp"
 
 namespace socgw {
 
@@ -33,6 +35,10 @@ public:
     const Event& event(uint32_t id) const;
     std::span<const Event> events() const;  // all events, in id order
     size_t size() const;
+
+    // The event's first @timestamp read as a time (parse_time, Bound::from); nullopt if it has
+    // none or it is not a time (such an event is in no time range).
+    const std::optional<LogTime>& time(uint32_t id) const;
 
     // Ids of the events whose ECS `field` equals `value` exactly. Hash and IP fields compare
     // in normalized form (lowercase), other fields as written.
@@ -59,6 +65,7 @@ private:
     Map<std::vector<uint32_t>> by_field_value_;  // field + '\x1f' + value -> ascending event ids
     Map<std::vector<IocRef>> by_ioc_;            // lowercase IOC value -> bound fields
     std::vector<std::string> lower_raw_;         // raw lines in lowercase, for occurs_in_text
+    std::vector<std::optional<LogTime>> times_;  // per event (time())
 };
 
 }  // namespace socgw

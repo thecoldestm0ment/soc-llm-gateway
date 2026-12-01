@@ -50,8 +50,19 @@ Context build(std::string_view question, const Index& idx, std::span<const uint3
 
 }  // namespace
 
-std::vector<ChatMessage> planner_messages(std::string_view question, std::string_view timestamp_example) {
-    const std::string ts = timestamp_example.empty() ? "2019-02-13 15:14:52.409735" : std::string(timestamp_example);
+std::vector<ChatMessage> planner_messages(std::string_view question, TimeMatch tm, std::string_view timestamp_example) {
+    std::string time_rule, time_example;
+    if (tm == TimeMatch::text) {  // the M2 wording, kept for the M3 time comparison
+        const std::string ts = timestamp_example.empty() ? "2019-02-13 15:14:52.409735" : std::string(timestamp_example);
+        time_rule = "- time is optional. It compares @timestamp as text, so write from and to exactly in this log's\n"
+                    "  format, for example " + ts + " (keep the same separators and digits).\n";
+        time_example = "\"time\": {\"from\": \"2019-03-12 11:00:00.000000\", \"to\": \"2019-03-12 11:05:00.000000\"}, ";
+    } else {
+        time_rule = "- time is optional: a range on @timestamp, both ends included. Write from and to in ISO 8601,\n"
+                    "  for example 2019-03-12T11:00:00Z. A date alone (2019-03-12) covers the whole day.\n"
+                    "  If the question gives no year, write the year as 0000 (0000-12-10T06:55:46Z).\n";
+        time_example = "\"time\": {\"from\": \"2019-03-12T11:00:00Z\", \"to\": \"2019-03-12T11:05:00Z\"}, ";
+    }
     std::string fields;
     for (auto f : query_fields()) {
         fields += "  ";
@@ -70,8 +81,7 @@ std::vector<ChatMessage> planner_messages(std::string_view question, std::string
         "\"time\": {\"from\": T, \"to\": T}, \"answer_field\": A, \"limit\": N}\n"
         "- filters are ANDed. OP is eq (exact), prefix, contains (both ignore case) or in (any of the values).\n"
         "  eq, prefix and contains take exactly one value; in takes one or more.\n"
-        "- time is optional. It compares @timestamp as text, so write from and to exactly in this log's\n"
-        "  format, for example " + ts + " (keep the same separators and digits).\n"
+        + time_rule +
         "- answer_field: the field whose value answers the question (one of: " + answers + ").\n"
         "  Always set it when the question asks for one value (a hash, an IP, a user, a PID); use null only\n"
         "  when the question asks for a list or a count.\n"
@@ -95,7 +105,7 @@ std::vector<ChatMessage> planner_messages(std::string_view question, std::string
         "{\"field\": \"event.code\", \"op\": \"eq\", \"values\": [\"3\"]}], \"answer_field\": \"destination.ip\", \"limit\": 20}\n"
         "Q: Which processes started between 11:00 and 11:05 on 2019-03-12?\n"
         "A: {\"filters\": [{\"field\": \"event.code\", \"op\": \"eq\", \"values\": [\"1\"]}], "
-        "\"time\": {\"from\": \"2019-03-12 11:00:00.000000\", \"to\": \"2019-03-12 11:05:00.000000\"}, "
+        + time_example +
         "\"answer_field\": null, \"limit\": 50}\n"
         "Q: From which IP address did alice log in with a public key?\n"
         "A: {\"filters\": [{\"field\": \"user.name\", \"op\": \"eq\", \"values\": [\"alice\"]}, "

@@ -38,10 +38,16 @@ Index Index::build(std::vector<Event> events) {
     Index idx;
     idx.events_ = std::move(events);
     idx.lower_raw_.reserve(idx.events_.size());
+    idx.times_.resize(idx.events_.size());
     for (uint32_t i = 0; i < idx.events_.size(); ++i) {
         const Event& e = idx.events_[i];
         if (e.id != i) throw std::invalid_argument("Index::build: events[i].id must be i");
         idx.lower_raw_.push_back(lowercase(e.raw));
+        for (const auto& [field, value] : e.fields)
+            if (field == "@timestamp") {
+                idx.times_[i] = parse_time(value, Bound::from);
+                break;
+            }
         for (const auto& [field, value] : e.fields) {
             auto& ids = idx.by_field_value_[field_key(field, value)];
             if (ids.empty() || ids.back() != e.id) ids.push_back(e.id);
@@ -57,6 +63,11 @@ const Event& Index::event(uint32_t id) const {
 }
 
 std::span<const Event> Index::events() const { return events_; }
+
+const std::optional<LogTime>& Index::time(uint32_t id) const {
+    if (id >= times_.size()) throw std::out_of_range("Index::time: no event " + std::to_string(id));
+    return times_[id];
+}
 
 size_t Index::size() const { return events_.size(); }
 

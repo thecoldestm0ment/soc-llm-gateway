@@ -23,11 +23,13 @@
 
 namespace socgw {
 
-// System prompt (role, the query format, every allowed field, three examples, "JSON only")
-// and the question. `timestamp_example` is an @timestamp value from the log being searched,
-// so the model writes time ranges in that log's own format (time compares as text); empty
-// uses the Sysmon CSV format "2019-02-13 15:14:52.409735".
-std::vector<ChatMessage> planner_messages(std::string_view question, std::string_view timestamp_example = {});
+// System prompt (role, the query format, every allowed field, four examples, "JSON only")
+// and the question. Time ranges: in ISO 8601 (TimeMatch::normalized), so the prompt holds no
+// text from the log. For the M2 baseline (TimeMatch::text) the M2 wording instead: copy the
+// log's own format, shown by `timestamp_example`, an @timestamp of the log being searched
+// (empty: the Sysmon CSV format "2019-02-13 15:14:52.409735").
+std::vector<ChatMessage> planner_messages(std::string_view question, TimeMatch tm = TimeMatch::normalized,
+                                          std::string_view timestamp_example = {});
 
 // The planner's retry message after a query that matched nothing: how many events each
 // filter (and the time range) matches on its own and, for a filter matching nothing, the

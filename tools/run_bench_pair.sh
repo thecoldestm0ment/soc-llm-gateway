@@ -11,14 +11,16 @@
 # Env: LLAMA_SERVER (default ~/llama.cpp/build/bin/llama-server), CTX (default 131072),
 #      OUT (default data/private/bench: tasks.jsonl in, results_*.jsonl and logs out),
 #      MAX (optional: at most this many new tasks per bench call, for a dry run),
-#      MODES (default "retrieve stuff"; e.g. MODES=retrieve to run only the gateway).
+#      MODES (default "retrieve stuff"; e.g. MODES=retrieve to run only the gateway),
+#      TIME_MATCH (default normalized; text = the M2 baseline of the M3 time comparison, written
+#      to results_*_m2time.jsonl next to the normalized results).
 # The task file, llama-server and model sha256, the gateway commit, ctx, the KV line of the server
 # log and the GPU names are passed to socgw-bench as the run's conditions (--meta): a results
 # file is never resumed under different ones.
 set -uo pipefail
 
 if [ $# -lt 4 ]; then
-  sed -n '2,17p' "$0"
+  sed -n '2,19p' "$0"
   exit 2
 fi
 model=$1 id=$2 gpus=$3 port=$4
@@ -30,6 +32,12 @@ llama=${LLAMA_SERVER:-$HOME/llama.cpp/build/bin/llama-server}
 ctx=${CTX:-131072}
 bench=./build/release/tools/socgw-bench
 out=${OUT:-data/private/bench}
+tm=${TIME_MATCH:-normalized}
+case "$tm" in
+  normalized) suffix="" ;;
+  text) suffix="_m2time" ;;
+  *) echo "error: TIME_MATCH must be normalized or text"; exit 2 ;;
+esac
 mkdir -p "$out/logs"
 [ -x "$bench" ] || { echo "error: $bench not built (cmake --build --preset release)"; exit 1; }
 [ -f "$out/tasks.jsonl" ] || { echo "error: $out/tasks.jsonl missing (run tools/export_bench.py)"; exit 1; }
@@ -56,7 +64,7 @@ trap stop_server EXIT
 trap 'stop_server; exit 130' INT TERM
 
 for kv in "${kvs[@]}"; do
-  log=$out/logs/llama_${id}_${kv}.log
+  log=$out/logs/llama_${id}_${kv}${suffix}.log
   echo "[$(date '+%F %T')] $id kv=$kv: starting llama-server on GPUs $gpus, port $port (log $log)"
   CUDA_VISIBLE_DEVICES=$gpus "$llama" -m "$model" -c "$ctx" -ctk "$kv" -ctv "$kv" -fa on --parallel 1 -ngl 999 \
     "${split[@]}" --cache-ram 0 --no-context-shift --no-cache-prompt -fit off -lv 4 \
@@ -78,9 +86,9 @@ for kv in "${kvs[@]}"; do
   meta=$(printf '{"tasks_sha256":"%s","gateway_commit":"%s","gateway_dirty_files":%d,"llama_server":"%s","llama_server_sha256":"%s","model":"%s","model_sha256":"%s","ctx":%d,"kv":"%s","kv_cache_log":"%s","gpus":"%s","gpu_names":"%s"}' \
     "$tasks_sha" "$commit" "$dirty" "$llama" "$llama_sha" "$model" "$model_sha" "$ctx" "$kv" "$kv_log" "$gpus" "$gpu_names")
   for mode in ${MODES:-retrieve stuff}; do
-    echo "[$(date '+%F %T')] $id kv=$kv mode=$mode"
-    "$bench" --tasks "$out/tasks.jsonl" --model-id "$id" --mode "$mode" --kv "$kv" --meta "$meta" \
-      --llm "http://127.0.0.1:$port" --out "$out/results_${id}_${mode}_${kv}.jsonl" ${MAX:+--max "$MAX"} || exit 1
+    echo "[$(date '+%F %T')] $id kv=$kv mode=$mode time=$tm"
+    "$bench" --tasks "$out/tasks.jsonl" --model-id "$id" --mode "$mode" --kv "$kv" --meta "$meta" --time-match "$tm" \
+      --llm "http://127.0.0.1:$port" --out "$out/results_${id}_${mode}_${kv}${suffix}.jsonl" ${MAX:+--max "$MAX"} || exit 1
   done
   stop_server
 done

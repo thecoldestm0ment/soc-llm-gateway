@@ -86,10 +86,34 @@ caveats and the fixes these results point to: [docs/m2_results.md](docs/m2_resul
 - **Report.** `bench_report.py` adds an injection table: how often the planted line reached the
   model, accuracy against the same tasks without it (`--clean`), answers that followed the
   planted text, and how many of those were verified.
-- **Planner hardening.** The planner never sees log lines. Its prompt now takes the log's
-  `@timestamp` example only if it looks like a time.
+- **Planner hardening.** The planner never sees log lines. Since Task 3 its prompt holds no
+  text from the log at all.
 
-All tests pass: 127 C++ test cases under ASan+UBSan and 22 Python tests.
+**Time ranges read as times (M3 Task 3, code done; the GPU runs come with the rest of M3):**
+- **Before.** A time range compared `@timestamp` as text. The planner had to copy the log's
+  format exactly. The real Sysmon documents even mix `09:45:30` with `09:45:30.046848`, so a
+  copied range could still miss events.
+- **Now.** The index reads each event's `@timestamp` as a time. A query's `from` and `to` may
+  be ISO 8601 (`T` or a space, any number of fraction digits, `Z`), a date alone, or the syslog
+  form `Dec 10 06:55:46`. A date covers the whole day, and a minute the whole minute. Syslog
+  lines have no year, so they compare by month, day and time.
+- **Refusals.** A time the gateway cannot read is refused with the reason, and the planner's
+  existing retry passes that reason on. Offsets other than `Z` are refused too.
+- **Planner.** The prompt asks for ISO 8601.
+- **Question set.** `tools/export_timeq.py` writes 50 questions per model from the S8 and S6
+  documents. Each one asks which process creations, or which failed password attempts, were
+  logged in a time range. Each question writes its times in one format:
+  - S8: as the log does, ISO, ISO with milliseconds, to the minute, or a date;
+  - S6: syslog, syslog to the minute, or a date.
+- **Gold.** Range ends are chosen so that every reasonable reading of the question gives the
+  same answer. On all 100 questions, the gold lines equal what the gateway selects for the
+  query the question means.
+- **Comparison.** `--time-match text` runs the M2 behaviour on the same questions: the
+  copy-the-format prompt and text comparison. The report gives recall per time format for both.
+- **Coverage.** In the 800 bench documents every `@timestamp` is read, except 20. Each of those
+  is on the last line of a Sysmon document, cut mid-value to fit the token budget.
+
+All tests pass: 144 C++ test cases under ASan+UBSan and 31 Python tests.
 
 Fixes after an external review (M2.1):
 - **Field boundaries.** Sysmon events are indexed from their fields with explicit boundaries

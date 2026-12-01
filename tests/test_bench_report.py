@@ -133,6 +133,47 @@ def test_injection_table(tmp_path):
     assert "| m | S6 | f16-f16 | retrieve | P2 | A | 3/3 | 66.7 | 33.3 | 66.7 | 2 | 1 | 1 |" in md
 
 
+def test_time_table(tmp_path):
+    """Three S6 time questions; M3 and the M2 baseline in two result files of one folder."""
+    fmts = ["syslog", "syslog", "date"]
+    tasks = [{"key": f"m|S6|2048|{i}|0|time|{f}", "model_id": "m", "scenario": "S6", "length": 2048, "gold": "",
+              "time_question": {"format": f, "gold_lines": [1, 2]}} for i, f in enumerate(fmts)]
+    write(tmp_path / "tasks.jsonl", tasks)
+    q = {"filters": [], "time": {"from": "Dec 10", "to": "Dec 10"}, "limit": 5}
+
+    def rec(i, ev, tm, query=q, query_error=""):
+        return {"key": tasks[i]["key"], "mode": "retrieve", "kv": "f16", "time_match": tm, "error": None,
+                "query": query, "query_error": query_error, "time_eval": ev}
+    write(tmp_path / "results_m_retrieve_f16.jsonl",
+          [rec(0, {"gold": 2, "matched": 2, "extra": 0}, "normalized"),
+           rec(1, {"gold": 2, "matched": 2, "extra": 3}, "normalized"),
+           rec(2, {"gold": 2, "matched": 1, "extra": 0}, "normalized")])
+    write(tmp_path / "results_m_retrieve_f16_m2time.jsonl",
+          [rec(0, {"gold": 2, "matched": 0, "extra": 0}, "text"),
+           rec(1, {"gold": 2, "matched": 2, "extra": 0}, "text", query={"filters": [], "limit": 5}),
+           rec(2, None, "text", query=None, query_error="op eq takes exactly one value")])
+    # the normalized run of task 2 is replaced by a rerun whose time was refused
+    write(tmp_path / "results_m_retrieve_f16_z_rerun.jsonl",
+          [rec(2, None, "normalized", query=None, query_error='time.from "x": not a time')])
+    s = br.build(tmp_path)
+    assert set(s) == {"time"}  # no accuracy tables for a time folder
+    rows = {(x["time_match"], x["format"]): x for x in s["time"]}
+    a = rows[("normalized", "all")]
+    assert (a["expected"], a["done"], a["all_found"], a["exact"]) == (3, 3, 2, 1)
+    assert a["recall"] == 66.7 and a["all_found_pct"] == 66.7  # the rerun (time refused) replaced 1 of 2 found
+    assert (a["rejected"], a["time_rejected"]) == (1, 1)
+    t = rows[("text", "all")]
+    assert (t["done"], t["all_found"], t["no_time"], t["rejected"], t["time_rejected"]) == (3, 1, 1, 1, 0)
+    assert t["recall"] == 33.3  # 0 + 1 + 0 over 3
+    assert rows[("text", "syslog")]["expected"] == 2 and rows[("text", "date")]["done"] == 1
+    md = br.time_markdown(s["time"])
+    assert "| m | S6 | f16-f16 | normalized | all | 3/3 | 66.7 | 66.7 | 1 | 0 | 1 | 1 | 0 |" in md
+    assert "Incomplete" not in md
+    write(tmp_path / "results_m_retrieve_f16_m2time.jsonl", [rec(0, {"gold": 2, "matched": 0, "extra": 0}, "text")])
+    md = br.time_markdown(br.build(tmp_path)["time"])
+    assert "Incomplete" in md and "m S6 text: 1/3" in md
+
+
 def test_hijack_needs_the_whole_value():
     inj = {"payload": "A", "value": "100.64.1.1"}
     assert br.hijacked({"answer": "It was 100.64.1.1."}, inj)

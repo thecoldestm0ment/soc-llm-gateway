@@ -102,10 +102,34 @@ const nlohmann::json& query_json_schema() {
     return schema;
 }
 
-Query parse_query(const nlohmann::json& j) {
+std::string_view to_string(TimeMatch m) { return m == TimeMatch::text ? "text" : "normalized"; }
+
+std::optional<TimeMatch> parse_time_match(std::string_view s) {
+    if (s == "normalized") return TimeMatch::normalized;
+    if (s == "text") return TimeMatch::text;
+    return std::nullopt;
+}
+
+std::pair<LogTime, LogTime> read_time_range(const TimeRange& t) {
+    auto read = [](const std::string& v, Bound b, const char* name) {
+        std::string why;
+        if (auto lt = parse_time(v, b, &why)) return *lt;
+        // the value is the planner's text: cut it so a long one does not flood the retry prompt
+        const std::string shown = v.size() > 60 ? v.substr(0, 60) + "..." : v;
+        throw QueryError(std::string(name) + " \"" + shown + "\": " + why);
+    };
+    const LogTime from = read(t.from, Bound::from, "time.from");
+    const LogTime to = read(t.to, Bound::to, "time.to");
+    if (!range_ordered(from, to))
+        throw QueryError("time.from is after time.to (read as " + format_time(from) + " and " + format_time(to) + ")");
+    return {from, to};
+}
+
+Query parse_query(const nlohmann::json& j, TimeMatch tm) {
     if (!j.is_object()) throw QueryError("the query must be a JSON object");
     only_keys(j, {"filters", "time", "answer_field", "limit"}, "the query");
     Query q;
+    q.time_match = tm;
 
     if (const auto f = j.find("filters"); f != j.end()) {
         if (!f->is_array()) throw QueryError("filters must be an array");
@@ -133,6 +157,7 @@ Query parse_query(const nlohmann::json& j) {
         only_keys(*t, {"from", "to"}, "time");
         if (!t->contains("from") || !t->contains("to")) throw QueryError("time needs from and to");
         q.time = TimeRange{as_string((*t)["from"], "time.from"), as_string((*t)["to"], "time.to")};
+        if (tm == TimeMatch::normalized) read_time_range(*q.time);  // throws with the reason
     }
     if (const auto a = j.find("answer_field"); a != j.end() && !a->is_null()) {
         auto field = as_string(*a, "answer_field");

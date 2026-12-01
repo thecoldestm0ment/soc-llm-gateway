@@ -30,10 +30,18 @@ TEST_CASE("planner_lists_every_allowed_field") {
     CHECK(m[1].content == "Which IP?");
 }
 
-TEST_CASE("planner_shows_the_log_timestamp_format") {
-    CHECK(planner_messages("q", "2019-03-12T11:00:00.200Z")[0].content.find("for example 2019-03-12T11:00:00.200Z") !=
+TEST_CASE("planner_asks_for_iso_8601_times") {
+    const std::string s = planner_messages("q")[0].content;
+    CHECK(s.find("ISO 8601") != std::string::npos);
+    CHECK(s.find("0000") != std::string::npos);  // no year in the question: year 0000
+    CHECK(s.find("exactly in this log's") == std::string::npos);
+}
+
+TEST_CASE("m2_planner_shows_the_log_timestamp_format") {
+    CHECK(planner_messages("q", TimeMatch::text, "2019-03-12T11:00:00.200Z")[0].content.find(
+              "for example 2019-03-12T11:00:00.200Z") != std::string::npos);
+    CHECK(planner_messages("q", TimeMatch::text)[0].content.find("for example 2019-02-13 15:14:52.409735") !=
           std::string::npos);
-    CHECK(planner_messages("q")[0].content.find("for example 2019-02-13 15:14:52.409735") != std::string::npos);
 }
 
 TEST_CASE("planner_examples_are_valid_queries") {

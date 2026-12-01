@@ -49,7 +49,7 @@ TEST_CASE("unknown_op_and_extra_keys_are_rejected") {
 TEST_CASE("empty_query_is_rejected") {
     CHECK_THROWS_WITH_AS(parse_query(query_with(json::array())), doctest::Contains("every event"), QueryError);
     json only_time = {{"filters", json::array()},
-                      {"time", {{"from", "a"}, {"to", "b"}}},
+                      {"time", {{"from", "2019-03-12"}, {"to", "2019-03-13"}}},
                       {"limit", 3}};
     CHECK_NOTHROW(parse_query(only_time));
 }

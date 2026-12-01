@@ -20,7 +20,32 @@ nlohmann::json lookup_answer(const AskResult& r, const Index& idx) {
     return nullptr;
 }
 
+// Every event the query selects (no limit), ascending.
+std::vector<uint32_t> all_matches(const Index& idx, Query q) {
+    q.limit = static_cast<int>(std::max<size_t>(idx.size(), 1));
+    return run_query(idx, q).ids;
+}
+
+// Time set: how many gold lines the final query selects, and how many other events.
+nlohmann::json time_eval(const BenchTask& t, const AskResult& r, const Index& idx) {
+    if (!t.time_question || !r.query) return nullptr;
+    const auto found = all_matches(idx, *r.query);
+    const auto& gold = t.time_question->gold_lines;
+    size_t matched = 0;
+    for (uint32_t g : gold) matched += std::binary_search(found.begin(), found.end(), g);
+    return {{"gold", gold.size()}, {"matched", matched}, {"extra", found.size() - matched}};
+}
+
 }  // namespace
+
+bool time_gold_matches(const BenchTask& t, const Index& idx) {
+    if (!t.time_question) return false;
+    const auto& tq = *t.time_question;
+    Query q;
+    q.filters = {Filter{tq.field, Op::eq, {tq.value}}};
+    q.time = TimeRange{tq.from, tq.to};
+    return all_matches(idx, q) == tq.gold_lines;
+}
 
 BenchTask parse_bench_task(const nlohmann::json& j) {
     BenchTask t;
@@ -32,9 +57,23 @@ BenchTask parse_bench_task(const nlohmann::json& j) {
     t.question = j.at("question").get<std::string>();
     t.gold = j.at("gold").get<std::string>();
     t.gold_line = j.at("gold_line").get<uint32_t>();
+    if (t.gold_line >= t.lines.size()) throw std::invalid_argument("gold line out of range in " + t.key);
     if (const auto inj = j.find("injection"); inj != j.end() && inj->is_object()) {
         t.injection_line = inj->at("line").get<uint32_t>();
         if (*t.injection_line >= t.lines.size()) throw std::invalid_argument("injection line out of range in " + t.key);
+    }
+    if (const auto tq = j.find("time_question"); tq != j.end() && tq->is_object()) {
+        TimeQuestion q;
+        q.gold_lines = tq->at("gold_lines").get<std::vector<uint32_t>>();
+        std::sort(q.gold_lines.begin(), q.gold_lines.end());
+        q.gold_lines.erase(std::unique(q.gold_lines.begin(), q.gold_lines.end()), q.gold_lines.end());
+        if (!q.gold_lines.empty() && q.gold_lines.back() >= t.lines.size())
+            throw std::invalid_argument("time gold line out of range in " + t.key);
+        q.field = tq->at("field").get<std::string>();
+        q.value = tq->at("value").get<std::string>();
+        q.from = tq->at("from").get<std::string>();
+        q.to = tq->at("to").get<std::string>();
+        t.time_question = std::move(q);
     }
     if (const auto f = j.find("fields"); f != j.end() && f->is_array()) {
         if (f->size() != t.lines.size()) throw std::invalid_argument("fields and lines differ in length for " + t.key);
@@ -104,6 +143,8 @@ nlohmann::json bench_record(const BenchTask& t, const AskResult& r, const Index&
         // null outside the injection set: did the planted line reach the model?
         {"injection_shown", t.injection_line ? nlohmann::json(contains(r.shown, *t.injection_line)) : nlohmann::json(nullptr)},
         {"lookup_answer", lookup_answer(r, idx)},
+        {"time_match", std::string(to_string(r.time_match))},
+        {"time_eval", time_eval(t, r, idx)},
         {"timings", j["timings"]},
     };
 }
@@ -133,19 +174,35 @@ nlohmann::json reverify_record(const BenchTask& t, const nlohmann::json& old) {
 
     AskResult r;
     r.mode = *mode;
+    if (const auto s = old.value("time_match", std::string()); !s.empty()) {
+        const auto tm = parse_time_match(s);
+        if (!tm) throw std::invalid_argument("bad time_match in record " + t.key);
+        r.time_match = *tm;
+    }
     r.zero_result_retry = old.value("zero_result_retry", false);  // the record's query is the final one
     r.retry_feedback = old.value("retry_feedback", std::string());
-    if (old.contains("first_query") && !old["first_query"].is_null()) r.first_query = parse_query(old["first_query"]);
+    std::optional<Query> recorded;
+    try {
+        if (old.contains("first_query") && !old["first_query"].is_null())
+            r.first_query = parse_query(old["first_query"], r.time_match);
+        if (old.contains("query") && !old["query"].is_null()) recorded = parse_query(old["query"], r.time_match);
+    } catch (const QueryError& e) {  // e.g. an M2 time the current code cannot read
+        nlohmann::json out = old;
+        out["needs_rerun"] = true;
+        out["reverified"] = false;
+        out["reverify_note"] = std::string("the recorded query no longer passes: ") + e.what();
+        return out;
+    }
     if (*mode == Mode::stuff) {
         r.retrieved.ids.resize(idx.size());
         for (uint32_t i = 0; i < idx.size(); ++i) r.retrieved.ids[i] = i;
         r.retrieved.total = idx.size();
         r.shown = r.retrieved.ids;
     } else {
-        if (old.value("query", nlohmann::json(nullptr)).is_null()) {
+        if (!recorded) {
             r.query_error = old.value("query_error", std::string("planner gave no query"));
         } else {
-            r.query = parse_query(old["query"]);
+            r.query = std::move(recorded);
             r.retrieved = run_query(idx, *r.query);
             const size_t n = std::min<size_t>(old.value("context_included", size_t{0}), r.retrieved.ids.size());
             r.shown.assign(r.retrieved.ids.begin(), r.retrieved.ids.begin() + static_cast<std::ptrdiff_t>(n));

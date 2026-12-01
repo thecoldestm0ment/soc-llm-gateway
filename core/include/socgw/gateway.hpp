@@ -35,6 +35,8 @@ struct AskOptions {
     int plan_max_tokens = 256;
     int answer_max_tokens = 512;
     std::chrono::milliseconds plan_timeout{60000}, reason_timeout{120000}, stuff_timeout{900000};
+    // text: the M2 baseline of the M3 time comparison (M2 planner wording, time compared as text)
+    TimeMatch time_match = TimeMatch::normalized;
 };
 
 struct Timings {
@@ -53,6 +55,7 @@ struct StageError {
 
 struct AskResult {
     Mode mode = Mode::retrieve;
+    TimeMatch time_match = TimeMatch::normalized;  // AskOptions::time_match of the run
     std::optional<Query> query;
     std::string query_error;       // the planner failed twice: why the last query was rejected
     bool zero_result_retry = false; // the first query found nothing and the planner was asked once more

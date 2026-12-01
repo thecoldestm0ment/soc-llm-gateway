@@ -13,9 +13,12 @@
 #include <stdexcept>
 #include <string>
 #include <string_view>
+#include <utility>
 #include <vector>
 
 #include <nlohmann/json.hpp>
+
+#include "socgw/log_time.hpp"
 
 namespace socgw {
 
@@ -28,14 +31,22 @@ struct Filter {
 };
 
 struct TimeRange {
-    std::string from, to;  // on @timestamp, both ends included
+    std::string from, to;  // on @timestamp, both ends included, as the planner wrote them
 };
+
+// How a time range selects events.
+// normalized (M3): from/to and each event's @timestamp are read as times (parse_time), so any
+//   format it reads works and the log's own format does not matter.
+// text (M2): compared as strings, so from/to must copy the log's format. Kept only as the
+//   baseline of the M3 time comparison.
+enum class TimeMatch { normalized, text };
 
 struct Query {
     std::vector<Filter> filters;
     std::optional<TimeRange> time;
     std::optional<std::string> answer_field;  // the field whose value answers the question
     int limit = 20;
+    TimeMatch time_match = TimeMatch::normalized;  // not part of the JSON: set by the caller
 };
 
 class QueryError : public std::runtime_error {
@@ -43,14 +54,22 @@ public:
     using std::runtime_error::runtime_error;
 };
 
+std::string_view to_string(TimeMatch m);
+std::optional<TimeMatch> parse_time_match(std::string_view s);
+
+// from (Bound::from) and to (Bound::to) read as times. Throws QueryError naming the end and
+// why, e.g. `time.from "yesterday": not a time: write ISO 8601, ...`, or for a backwards range.
+std::pair<LogTime, LogTime> read_time_range(const TimeRange& t);
+
 inline constexpr int kMaxLimit = 50;
 inline constexpr size_t kMaxFilters = 8;
 inline constexpr size_t kMaxValues = 16;
 
 // Throws QueryError naming what is wrong: an unknown key, field or op; values missing, or more
 // than one for a non-"in" op; limit outside 1..kMaxLimit; a query with neither filters nor
-// time (it would select every event).
-Query parse_query(const nlohmann::json& j);
+// time (it would select every event); with TimeMatch::normalized, a time that read_time_range
+// refuses. The query's time_match is `tm`.
+Query parse_query(const nlohmann::json& j, TimeMatch tm = TimeMatch::normalized);
 
 nlohmann::json to_json(const Query& q);
 std::string_view to_string(Op op);

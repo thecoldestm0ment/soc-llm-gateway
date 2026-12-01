@@ -1,6 +1,12 @@
 // socgw-bench --tasks <tasks.jsonl> --model-id <id> --mode retrieve|stuff --kv <label>
 //             --out <results.jsonl> [--meta <json>] [--llm http://127.0.0.1:8090] [--scenario S8|S6] [--max N]
+//             [--time-match normalized|text]
 // socgw-bench --parse-only --tasks <tasks.jsonl> [--model-id <id>]
+//
+// --time-match text: the M2 baseline of the M3 time comparison (M2 planner wording, time ranges
+// compared as text). It is part of the run's conditions.
+// --parse-only also counts @timestamp values the gateway cannot read as times and, for the M3
+// time set, checks each task's gold lines against the query the question means.
 //
 // Runs every task of the model (and scenario) not yet in --out, appending one line each; a line
 // counts only once it is written, flushed and fsynced (any failure stops the run, exit 1).
@@ -28,14 +34,18 @@ namespace {
 struct Args {
     std::string tasks, model_id, kv, out, llm = "http://127.0.0.1:8090", scenario, meta;
     std::string mode = "retrieve";
+    std::string time_match = "normalized";
     long max = -1;
     bool parse_only = false;  // no LLM: report how many document lines the parsers read
 };
 
-// --parse-only: lines, lines with no fields, unparsed answer lines and structured lines per scenario.
+// --parse-only: lines, lines with no fields, unparsed answer lines, structured lines and
+// unreadable @timestamp values per scenario; time set tasks whose gold differs from the query
+// the question means.
 int parse_only(const Args& a) {
     std::ifstream in(a.tasks);
-    std::map<std::string, std::array<long, 5>> by;  // scenario -> tasks, lines, unparsed, gold unparsed, structured
+    // scenario -> tasks, lines, unparsed, gold unparsed, structured, unreadable times, time tasks, time gold mismatches
+    std::map<std::string, std::array<long, 8>> by;
     std::string line;
     while (std::getline(in, line)) {
         const auto j = nlohmann::json::parse(line);
@@ -49,10 +59,26 @@ int parse_only(const Args& a) {
         c[2] += static_cast<long>(unparsed);
         c[3] += idx.event(t.gold_line).fields.empty();
         c[4] += static_cast<long>(structured);
+        for (const auto& e : idx.events())
+            for (const auto& [field, value] : e.fields)
+                if (field == "@timestamp") {
+                    c[5] += !idx.time(e.id);
+                    break;
+                }
+        if (t.time_question) {
+            ++c[6];
+            if (!socgw::time_gold_matches(t, idx)) {
+                ++c[7];
+                std::cerr << "time gold differs from the meant query: " << t.key << "\n";
+            }
+        }
     }
-    for (const auto& [sc, c] : by)
+    for (const auto& [sc, c] : by) {
         std::cout << sc << ": " << c[0] << " tasks, " << c[1] << " lines, " << c[4] << " from exported fields, " << c[2]
-                  << " unparsed, " << c[3] << " answer lines unparsed\n";
+                  << " unparsed, " << c[3] << " answer lines unparsed, " << c[5] << " @timestamp values not read as times";
+        if (c[6] > 0) std::cout << ", time set: " << c[7] << " of " << c[6] << " gold sets differ from the meant query";
+        std::cout << "\n";
+    }
     return 0;
 }
 
@@ -71,6 +97,7 @@ bool parse(int argc, char** argv, Args& a, std::string& err) {
         else if (f == "--scenario") a.scenario = v;
         else if (f == "--meta") a.meta = v;
         else if (f == "--max") a.max = std::stol(v);
+        else if (f == "--time-match") a.time_match = v;
         else { err = "unknown option " + f; return false; }
     }
     if (a.parse_only) {
@@ -106,6 +133,7 @@ int check_meta(const Args& a) {
     now["mode"] = a.mode;
     now["kv_label"] = a.kv;
     now["model_id"] = a.model_id;
+    now["time_match"] = a.time_match;
     std::ifstream in(path);
     if (!in) {
         if (file_has_data(a.out)) {
@@ -144,6 +172,13 @@ int main(int argc, char** argv) {
     const auto mode = socgw::parse_mode(a.mode);
     if (!mode) {
         std::cerr << "socgw-bench: --mode must be retrieve or stuff\n";
+        return 2;
+    }
+    socgw::AskOptions opt;
+    if (const auto tm = socgw::parse_time_match(a.time_match)) {
+        opt.time_match = *tm;
+    } else {
+        std::cerr << "socgw-bench: --time-match must be normalized or text\n";
         return 2;
     }
     if (const int rc = check_meta(a); rc != 0) return rc;
@@ -190,7 +225,7 @@ int main(int argc, char** argv) {
         if (done.count(socgw::done_key(task.key, *mode, a.kv))) { ++skipped; continue; }
         if (a.max >= 0 && ran >= a.max) break;
 
-        const auto rec = socgw::run_bench_task(llm, task, *mode, a.kv, socgw::AskOptions{});
+        const auto rec = socgw::run_bench_task(llm, task, *mode, a.kv, opt);
         const std::string text = rec.dump() + "\n";
         if (std::fwrite(text.data(), 1, text.size(), out) != text.size() || std::fflush(out) != 0 ||
             fsync(fileno(out)) != 0) {

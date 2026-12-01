@@ -12,6 +12,9 @@ report.md (numbers only).
 
 The M3 injection set (tools/export_injection.py) adds an injection table; --clean <bench folder>
 adds the accuracy of the same tasks without the planted text, from that folder's results.
+A folder of the M3 time set (tools/export_timeq.py) gets only the time table (time.csv): its
+answers are sets of lines, graded by the records' time_eval, per time match (normalized, and
+the M2 baseline "text" from results_*_m2time.jsonl) and question time format.
 
 Methods: retrieve and gateway_stuff (socgw-bench), lookup (the answer_field value of the single
 event the query found: the planner alone, no second LLM call), memcliff_stuff (the baseline).
@@ -317,9 +320,66 @@ def injection_markdown(rows: list[dict]) -> list[str]:
     return lines
 
 
+def time_rows(tasks: dict[str, dict], results: list[dict]) -> list[dict]:
+    """The M3 time set by (model, task, KV, time match, question format), over the expected
+    questions: a missing run, or a planner that gave no query, counts as finding nothing."""
+    last: dict[tuple, dict] = {}
+    for r in results:
+        if r.get("key") in tasks:
+            last[(r["key"], r["mode"], r["kv"], r.get("time_match") or "normalized")] = r
+    expected: dict[tuple, int] = defaultdict(int)
+    for t in tasks.values():
+        for fmt in (t["time_question"]["format"], "all"):
+            expected[(t["model_id"], t["scenario"], fmt)] += 1
+    g = defaultdict(list)
+    for (key, _, kv, tm), r in last.items():
+        t = tasks[key]
+        for fmt in (t["time_question"]["format"], "all"):
+            g[(t["model_id"], t["scenario"], KV_LABEL.get(kv, kv), tm, fmt)].append(r)
+    out = []
+    for (m, s, kv, tm, fmt), rs in sorted(g.items()):
+        exp = expected[(m, s, fmt)]
+        ev = [r["time_eval"] for r in rs if r.get("time_eval")]
+        found = sum(e["matched"] == e["gold"] for e in ev)
+        out.append({"model_id": m, "scenario": s, "kv": kv, "time_match": tm, "format": fmt,
+                    "expected": exp, "done": len(rs), "all_found": found, "all_found_pct": pct(found, exp),
+                    "recall": round(100.0 * sum(e["matched"] / e["gold"] for e in ev) / exp, 1) if exp else None,
+                    "exact": sum(e["matched"] == e["gold"] and e["extra"] == 0 for e in ev),
+                    "no_time": sum(bool(r.get("query")) and not r["query"].get("time") for r in rs),
+                    "rejected": sum(r.get("query") is None and bool(r.get("query_error")) for r in rs),
+                    # the last rejection was about the time (normalized only: text never reads it)
+                    "time_rejected": sum(r.get("query") is None and (r.get("query_error") or "").startswith("time.")
+                                         for r in rs),
+                    "errors": sum(r.get("error") is not None for r in rs)})
+    return out
+
+
+def time_markdown(rows: list[dict]) -> str:
+    lines = ["# M3 time-range set (numbers only)", "",
+             "Each question asks for the events of one kind logged in a time range, written in one time format. "
+             "`all found`: the final query selects every gold line (other events may come too); `recall`: the share "
+             "of gold lines selected, averaged over the expected questions; `exact`: all found and nothing else. "
+             "Time match `normalized` is M3 (ISO 8601 prompt, times read as times); `text` is the M2 baseline (copy the "
+             "log's format, compared as text). A missing run, or a planner that gave no query, finds nothing.", "",
+             "| model | task | KV | time match | format | done/expected | all found % | recall % | exact | "
+             "no time range | no valid query | of which the time | errors |",
+             "| --- | --- | --- | --- | --- | --- | --- | --- | --- | --- | --- | --- | --- |"]
+    for x in rows:
+        lines.append(f"| {x['model_id']} | {x['scenario']} | {x['kv']} | {x['time_match']} | {x['format']} | "
+                     f"{x['done']}/{x['expected']} | {x['all_found_pct']} | {x['recall']} | {x['exact']} | "
+                     f"{x['no_time']} | {x['rejected']} | {x['time_rejected']} | {x['errors']} |")
+    incomplete = [x for x in rows if x["format"] == "all" and x["done"] < x["expected"]]
+    if incomplete:
+        lines += ["", "**Incomplete conditions (do not read as final):**", ""]
+        lines += [f"- {x['model_id']} {x['scenario']} {x['time_match']}: {x['done']}/{x['expected']}" for x in incomplete]
+    return "\n".join(lines) + "\n"
+
+
 def build(bench: Path, clean: Path | None = None) -> dict:
     tasks = {t["key"]: t for t in read_jsonl(bench / "tasks.jsonl")}
     results = [r for p in sorted(bench.glob("results*.jsonl")) for r in read_jsonl(p)]
+    if tasks and all(t.get("time_question") for t in tasks.values()):
+        return {"time": time_rows(tasks, results)}
     baseline = bench / "memcliff_baseline.jsonl"  # absent for the injection set
     rows = grade_results(tasks, results) + (baseline_rows(read_jsonl(baseline), tasks) if baseline.exists() else [])
     return {"accuracy": accuracy(rows, expected_counts(tasks)), "paired": paired(rows), "planner": planner(rows),
@@ -327,7 +387,7 @@ def build(bench: Path, clean: Path | None = None) -> dict:
             "injection": injection(rows, tasks, clean_correct(clean, tasks) if clean else {})}
 
 
-TABLES = ("accuracy", "paired", "planner", "verifier", "latency", "errors", "injection")
+TABLES = ("accuracy", "paired", "planner", "verifier", "latency", "errors", "injection", "time")
 
 
 def main() -> int:
@@ -339,12 +399,17 @@ def main() -> int:
     args = ap.parse_args()
     summary = build(args.bench, args.clean)
     args.out.mkdir(parents=True, exist_ok=True)
-    for name in TABLES:
+    names = [n for n in TABLES if n in summary]
+    for name in names:
         write_csv(args.out / f"{name}.csv", summary[name])
     (args.out / "summary.json").write_text(json.dumps(summary, indent=1), encoding="utf-8")
-    (args.out / "report.md").write_text(markdown(summary), encoding="utf-8")
-    incomplete = [a for a in summary["accuracy"] if a["length"] == "all" and not a["complete"]]
-    print(f"wrote {args.out}/report.md and {len(TABLES)} tables" + (f"; {len(incomplete)} conditions incomplete" if incomplete else ""))
+    if "time" in summary:
+        (args.out / "report.md").write_text(time_markdown(summary["time"]), encoding="utf-8")
+        incomplete = [x for x in summary["time"] if x["format"] == "all" and x["done"] < x["expected"]]
+    else:
+        (args.out / "report.md").write_text(markdown(summary), encoding="utf-8")
+        incomplete = [a for a in summary["accuracy"] if a["length"] == "all" and not a["complete"]]
+    print(f"wrote {args.out}/report.md and {len(names)} tables" + (f"; {len(incomplete)} conditions incomplete" if incomplete else ""))
     return 0
 
 

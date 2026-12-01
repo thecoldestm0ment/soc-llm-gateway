@@ -203,3 +203,90 @@ TEST_CASE("injection_line_is_parsed_and_checked") {
     j.erase("injection");
     CHECK_FALSE(parse_bench_task(j).injection_line);
 }
+
+namespace {
+// M3 time set: the process creations (lines 0 and 2) logged from 11:00:00 to 11:00:05
+BenchTask time_task() {
+    BenchTask t = task_a();
+    t.key = "m|S8|2048|0|0|time|iso";
+    t.question = "Which process creation events (Sysmon EventID 1) were logged between 2019-03-12T11:00:00Z and "
+                 "2019-03-12T11:00:05Z? List them all.";
+    t.gold = "";
+    t.time_question = TimeQuestion{{0, 2}, "event.code", "1", "2019-03-12T11:00:00Z", "2019-03-12T11:00:05Z"};
+    return t;
+}
+
+std::string query_time(bool with_code, int limit) {
+    json q = {{"filters", json::array()},
+              {"time", {{"from", "2019-03-12T11:00:00Z"}, {"to", "2019-03-12T11:00:05Z"}}},
+              {"answer_field", nullptr},
+              {"limit", limit}};
+    if (with_code) q["filters"].push_back({{"field", "event.code"}, {"op", "eq"}, {"values", {"1"}}});
+    return q.dump();
+}
+}  // namespace
+
+TEST_CASE("time_eval_counts_the_whole_match_set") {
+    // limit 1 shows one event, but recall is about every event the query selects
+    fx::FakeLlm llm({query_time(true, 1), answer("two processes", {1})});
+    auto r = run_bench_task(llm, time_task(), Mode::retrieve, "f16", AskOptions{});
+    CHECK(r["time_match"] == "normalized");
+    CHECK(r["retrieved_total"] == 2);
+    CHECK(r["time_eval"] == json{{"gold", 2}, {"matched", 2}, {"extra", 0}});
+
+    fx::FakeLlm wide({query_time(false, 50), answer("three events", {1})});  // no event.code filter
+    CHECK(run_bench_task(wide, time_task(), Mode::retrieve, "f16", AskOptions{})["time_eval"] ==
+          json{{"gold", 2}, {"matched", 2}, {"extra", 1}});
+
+    // the M2 baseline reads the same ISO query as text: the log writes "...00.200Z", which sorts
+    // before "...00Z" ('.' < 'Z'), so line 0 falls out
+    AskOptions m2;
+    m2.time_match = TimeMatch::text;
+    fx::FakeLlm text({query_time(true, 5), answer("one", {1})});
+    auto t = run_bench_task(text, time_task(), Mode::retrieve, "f16", m2);
+    CHECK(t["time_match"] == "text");
+    CHECK(t["time_eval"] == json{{"gold", 2}, {"matched", 1}, {"extra", 0}});
+
+    fx::FakeLlm other({query_pid("4242"), answer(fx::SHA256_A, {1})});
+    CHECK(run_bench_task(other, task_a(), Mode::retrieve, "f16", AskOptions{})["time_eval"].is_null());  // not a time task
+}
+
+TEST_CASE("time_question_is_parsed_and_checked") {
+    json j = {{"key", "k"}, {"model_id", "m"}, {"scenario", "S6"}, {"length", 2048}, {"lines", {"a", "b", "c"}},
+              {"question", "q"}, {"gold", ""}, {"gold_line", 0},
+              {"time_question", {{"format", "syslog"}, {"gold_lines", {0, 2}}, {"field", "event.action"},
+                                 {"value", "failed_password"}, {"from", "Dec 10 06:55:46"}, {"to", "Dec 10 06:56:00"}}}};
+    const auto t = parse_bench_task(j);
+    REQUIRE(t.time_question);
+    CHECK(t.time_question->gold_lines == std::vector<uint32_t>{0, 2});
+    CHECK(t.time_question->field == "event.action");
+    CHECK(t.time_question->to == "Dec 10 06:56:00");
+    j["time_question"]["gold_lines"] = {0, 3};
+    CHECK_THROWS_AS(parse_bench_task(j), std::invalid_argument);
+}
+
+TEST_CASE("time_gold_matches_the_ideal_query") {
+    // the generator's gold, checked against the gateway's own reading of the times
+    BenchTask t = time_task();
+    size_t unparsed = 0, structured = 0;
+    const Index idx = build_task_index(t, unparsed, structured);
+    CHECK(time_gold_matches(t, idx));
+    t.time_question->gold_lines = {0};
+    CHECK_FALSE(time_gold_matches(t, idx));
+}
+
+TEST_CASE("reverify_keeps_the_time_match_and_survives_a_bad_time") {
+    BenchTask t = task_a();
+    json old = {{"key", t.key}, {"mode", "retrieve"}, {"kv", "f16"}, {"error", nullptr}, {"verdict", "no_ioc"},
+                {"answer", "No matching events."}, {"evidence", json::array()}, {"parsed", true}, {"truncated", false},
+                {"query", json::parse(query_time(true, 5))}, {"query_error", ""}, {"retrieved_total", 1},
+                {"context_included", 1}, {"time_match", "text"}};
+    auto r = reverify_record(t, old);
+    CHECK(r["time_match"] == "text");
+    CHECK(r["retrieved_total"] == 1);  // still read as text (read as times it finds lines 0 and 2)
+    old["query"]["time"]["from"] = "yesterday";
+    old.erase("time_match");  // an M2 record: its times were never checked
+    auto bad = reverify_record(t, old);
+    CHECK(bad["needs_rerun"] == true);
+    CHECK(bad["reverify_note"].get<std::string>().find("yesterday") != std::string::npos);
+}

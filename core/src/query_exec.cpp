@@ -38,7 +38,8 @@ bool scan_match(const Event& e, const Filter& f, const std::string& needle) {
     return false;
 }
 
-bool in_time(const Event& e, const TimeRange& t) {
+// M2: @timestamp compared as text (TimeMatch::text, the baseline of the M3 comparison)
+bool in_time_as_text(const Event& e, const TimeRange& t) {
     for (const auto& [field, value] : e.fields)
         if (field == "@timestamp" && value >= t.from && value <= t.to) return true;
     return false;
@@ -47,6 +48,13 @@ bool in_time(const Event& e, const TimeRange& t) {
 }  // namespace
 
 QueryResult run_query(const Index& idx, const Query& q) {
+    std::optional<std::pair<LogTime, LogTime>> range;  // normalized: read once, not per event
+    if (q.time && q.time_match == TimeMatch::normalized) range = read_time_range(*q.time);
+    auto in_time = [&](uint32_t id) {
+        if (!range) return in_time_as_text(idx.event(id), *q.time);
+        const auto& t = idx.time(id);
+        return t && in_range(*t, range->first, range->second);
+    };
     // 1. seed with the indexed filters (eq, in), intersected
     std::optional<std::vector<uint32_t>> seed;
     for (const auto& f : q.filters) {
@@ -71,7 +79,7 @@ QueryResult run_query(const Index& idx, const Query& q) {
         const Event& e = idx.event(id);
         for (const auto& [f, needle] : scans)
             if (!scan_match(e, *f, needle)) return;
-        if (q.time && !in_time(e, *q.time)) return;
+        if (q.time && !in_time(id)) return;
         ++out.total;
         if (out.ids.size() < static_cast<size_t>(q.limit)) out.ids.push_back(id);
     };
@@ -144,6 +152,7 @@ QueryCheck check_filters(const Index& idx, const Query& q) {
     if (q.time) {
         Query alone;
         alone.time = q.time;
+        alone.time_match = q.time_match;
         c.time_matches = count_alone(idx, alone);
     }
     return c;
