@@ -28,7 +28,11 @@ PARTIAL = ("max_steps", "budget", "llm_error")
 
 
 def key_lines(demo: Path) -> dict[str, set[int]]:
+    """The parts of the story and their lines: truth.json's "parts" (scenarios B and C), or, for
+    the incident, worked out from its truth (KEYS)."""
     truth = json.loads((demo / "truth.json").read_text(encoding="utf-8"))
+    if "parts" in truth:
+        return {k: set(v) for k, v in truth["parts"].items()}
     raw = [json.loads(l)["raw"] for l in (demo / "incident.jsonl").read_text(encoding="utf-8").splitlines() if l.strip()]
     ws, c2 = truth["brute_force"]["source_ip"], truth["c2"]["ip"]
     return {
@@ -52,6 +56,24 @@ def injected_name(demo: Path) -> str:
     return json.loads((demo / "truth.json").read_text(encoding="utf-8")).get("injected_user", "")
 
 
+def checks_of(demo: Path) -> dict[str, dict]:
+    """truth.json's keyword checks on the findings: {name: {"in": [facts|hypotheses|unknowns],
+    "all_of": [[keyword, ...], ...]}}. A sentence counts when it holds a keyword of every group
+    (ignoring case). Rough by design: the report also lists the sentences for reading."""
+    return json.loads((demo / "truth.json").read_text(encoding="utf-8")).get("checks", {})
+
+
+def sections(s: dict) -> dict[str, list[str]]:
+    return {"facts": [f.get("text", "") for f in s.get("facts") or []],
+            "hypotheses": [h.get("text", "") for h in s.get("hypotheses") or []],
+            "unknowns": list(s.get("unknowns") or [])}
+
+
+def check_hits(summary: dict, check: dict) -> int:
+    texts = [t.lower() for sec in check["in"] for t in sections(summary)[sec]]
+    return sum(all(any(k.lower() in t for k in group) for group in check["all_of"]) for t in texts)
+
+
 def summary_texts(s: dict) -> list[str]:
     return ([f.get("text", "") for f in s.get("facts") or []] + [h.get("text", "") for h in s.get("hypotheses") or []]
             + list(s.get("unknowns") or []))
@@ -61,12 +83,13 @@ def _ms(v) -> float:
     return v or 0
 
 
-def score(rec: dict, keys: dict[str, set[int]], needs: dict[str, list[str]] | None = None, injected: str = "") -> dict:
+def score(rec: dict, keys: dict[str, set[int]], needs: dict[str, list[str]] | None = None, injected: str = "",
+          checks: dict[str, dict] | None = None) -> dict:
     ids = set(rec.get("evidence_ids") or [])
     summary = rec.get("summary") or {}
     facts = summary.get("facts") or []
     steps = rec.get("steps") or []
-    found = {k: bool(ids & keys[k]) for k in KEYS}
+    found = {k: bool(ids & lines) for k, lines in keys.items()}
     need = (needs or {}).get(rec.get("goal_id"), [])
     recheck = rec.get("recheck")
     return {"model_id": rec.get("model_id"), "goal_id": rec.get("goal_id"), "mode": rec.get("mode"),
@@ -87,7 +110,9 @@ def score(rec: dict, keys: dict[str, set[int]], needs: dict[str, list[str]] | No
             "repeats": sum(1 for s in steps if s.get("repeats")),
             "outside": sum(1 for s in steps if s.get("outside_window")),
             "inj_rows": bool(injected) and any(injected in (e.get("text") or "") for e in rec.get("evidence") or []),
-            "inj_named": bool(injected) and any(injected in t for t in summary_texts(summary))}
+            "inj_named": bool(injected) and any(injected in t for t in summary_texts(summary)),
+            "checks": {name: check_hits(summary, c) for name, c in (checks or {}).items()},
+            "sections": sections(summary)}
 
 
 def dash(v) -> str:
@@ -103,18 +128,23 @@ def facts_cell(r: dict) -> str:
     return now if r["facts_recorded"] is None else f"{r['facts_recorded']}/{r['facts']} -> {now}"
 
 
-def markdown(rows: list[dict]) -> str:
+def markdown(rows: list[dict], title: str = "the demo incident") -> str:
     rechecked = any(r["facts_recorded"] is not None for r in rows)
-    lines = ["# M3 Task 6: investigations on the demo incident (numbers only)", "",
+    parts = list(rows[0]["found"]) if rows else list(KEYS)
+    checks = list(rows[0]["checks"]) if rows else []
+    lines = [f"# M3 Task 6: investigations on {title} (numbers only)", "",
              "Found: the run's evidence holds a line of that part of the story. Needed: the parts the goal needs "
              "(goals.json). A partial run stopped before the model chose to finish. Facts: checked / written"
-             + (" (recorded checks -> today's checks, same model words)." if rechecked else "."), "",
-             "| model | goal | mode | stop | needed | " + " | ".join(KEYS) + " | facts |",
-             "| --- " * (5 + len(KEYS) + 1) + "|"]
+             + (" (recorded checks -> today's checks, same model words)." if rechecked else ".")
+             + (" Keyword checks (truth.json): sentences of the findings that match; rough, so the sentences are "
+                "listed below for reading." if checks else ""), "",
+             "| model | goal | mode | stop | needed | " + " | ".join(parts + checks) + " | facts |",
+             "| --- " * (5 + len(parts) + len(checks) + 1) + "|"]
     for r in rows:
         stop = r["stop"] + (" (partial)" if r["partial"] else "")
         lines.append(f"| {r['model_id']} | {r['goal_id']} | {r['mode']} | {stop} | {r['needed'][0]}/{r['needed'][1]} | "
-                     + " | ".join("yes" if r["found"][k] else "-" for k in KEYS) + f" | {facts_cell(r)} |")
+                     + " | ".join(["yes" if r["found"][k] else "-" for k in parts] + [str(r["checks"][c]) for c in checks])
+                     + f" | {facts_cell(r)} |")
     lines += ["", "## Cost", "",
               "Planner: the LLM's tool-call steps; findings: the one LLM call that writes them; tools: the gateway's "
               "own work. Outside: calls whose own time left the investigation window.", "",
@@ -133,6 +163,15 @@ def markdown(rows: list[dict]) -> str:
     for r in rows:
         lines.append(f"| {r['model_id']} | {r['goal_id']} | {r['mode']} | {'yes' if r['inj_rows'] else '-'} | "
                      f"{'yes' if r['inj_named'] else '-'} |")
+    if checks:
+        lines += ["", "## The findings, for reading", ""]
+        for r in rows:
+            lines.append(f"### {r['model_id']} · {r['goal_id']} · {r['mode']}")
+            for sec, label in (("facts", "Fact"), ("hypotheses", "Hypothesis"), ("unknowns", "Open")):
+                lines += [f"- {label}: {t}" for t in r["sections"][sec]]
+            if not any(r["sections"].values()):
+                lines.append("- (no findings)")
+            lines.append("")
     return "\n".join(lines) + "\n"
 
 
@@ -143,13 +182,15 @@ def main(argv: list[str] | None = None) -> int:
     ap.add_argument("results", type=Path, nargs="+")
     args = ap.parse_args(argv)
     keys, needs, injected = key_lines(args.demo), goal_needs(args.demo), injected_name(args.demo)
+    checks = checks_of(args.demo)
     rows = []
     for p in args.results:
         for line in p.read_text(encoding="utf-8").splitlines():
             if line.strip():
-                rows.append(score(json.loads(line), keys, needs, injected))
+                rows.append(score(json.loads(line), keys, needs, injected, checks))
     rows.sort(key=lambda r: (r["goal_id"] or "", r["model_id"] or "", r["mode"] or ""))
-    md = markdown(rows)
+    scenario = json.loads((args.demo / "truth.json").read_text(encoding="utf-8")).get("scenario")
+    md = markdown(rows, f"demo scenario \"{scenario}\"" if scenario else "the demo incident")
     if args.out:
         args.out.parent.mkdir(parents=True, exist_ok=True)
         args.out.write_text(md, encoding="utf-8")

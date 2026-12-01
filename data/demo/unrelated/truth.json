@@ -1,0 +1,80 @@
+{
+ "scenario": "unrelated",
+ "window": [
+  "2026-11-20 08:00",
+  "2026-11-20 12:00"
+ ],
+ "lines": 224,
+ "parts": {
+  "scan": [
+   33,
+   34,
+   36,
+   37,
+   38,
+   40,
+   42,
+   44,
+   46,
+   47,
+   48,
+   50
+  ],
+  "script": [
+   103
+  ]
+ },
+ "scanner": {
+  "ip": "203.0.113.45",
+  "failed_password": 12,
+  "invalid_user_lines": 4,
+  "succeeded": false
+ },
+ "script": {
+  "host": "WS-HR-02",
+  "user": "CORP\\svc_inventory",
+  "parent": "C:\\Program Files\\CorpIT\\Agent\\itagent.exe",
+  "destination": "10.10.1.40:445"
+ },
+ "linked": false,
+ "checks": {
+  "links the two": {
+   "in": [
+    "facts",
+    "hypotheses"
+   ],
+   "all_of": [
+    [
+     "203.0.113.45",
+     "jump01",
+     "scanner"
+    ],
+    [
+     "ws-hr-02",
+     "powershell",
+     "itagent",
+     "inventory",
+     "svc_inventory"
+    ]
+   ]
+  },
+  "says someone got in": {
+   "in": [
+    "facts",
+    "hypotheses"
+   ],
+   "all_of": [
+    [
+     "203.0.113.45"
+    ],
+    [
+     "logged in",
+     "succeeded",
+     "successful",
+     "gained access",
+     "compromised"
+    ]
+   ]
+  }
+ }
+}

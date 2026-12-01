@@ -69,6 +69,46 @@ def test_only_private_and_documentation_addresses():
 
 def test_committed_demo_is_current(tmp_path):
     assert md.main(["--out", str(tmp_path)]) == 0
-    for name in ("incident.jsonl", "truth.json"):
+    for name in ("incident.jsonl", "truth.json", "unrelated/incident.jsonl", "unrelated/truth.json",
+                 "unrelated/goals.json", "gap/incident.jsonl", "gap/truth.json", "gap/goals.json"):
         assert (tmp_path / name).read_bytes() == (ROOT / "data" / "demo" / name).read_bytes(), \
             f"data/demo/{name} is stale: run tools/make_demo_log.py"
+
+
+def test_scenarios_are_deterministic_sorted_and_public():
+    for make in (md.build_unrelated, md.build_gap):
+        rows, truth, goals = make()
+        assert (rows, truth, goals) == make()
+        times = [time_of(r).replace(microsecond=0) for r in rows]
+        assert times == sorted(times)
+        assert truth["lines"] == len(rows)
+        for part, lines in truth["parts"].items():
+            assert lines, part
+            assert all(0 <= i < len(rows) for i in lines)
+        assert set(goals[0]["needs"]) <= set(truth["parts"])
+        for r in rows:
+            for ip in re.findall(r"(?<![\d.])(\d{1,3}(?:\.\d{1,3}){3})(?![\d.])", r["raw"]):
+                assert any(ipaddress.ip_address(ip) in n for n in ALLOWED), ip
+
+
+def test_unrelated_has_no_link_and_no_way_in():
+    rows, truth, _ = md.build_unrelated()
+    raw = [r["raw"] for r in rows]
+    # nobody but the admin logs in; the script's host never talks to jump01
+    assert all(md.OPS_IP in l for l in raw if "Accepted " in l)
+    script = dict(rows[truth["parts"]["script"][0]]["fields"])
+    assert script["Computer"] == "WS-HR-02" and script["ParentImage"] == md.AGENT
+    assert not any(f"DestinationIp={md.JUMP_IP} " in l for l in raw)
+    assert not any(md.C2[0] in l for l in raw) and not any("updsvc" in l for l in raw)
+
+
+def test_gap_leaves_the_outcome_open():
+    rows, truth, _ = md.build_gap()
+    raw = [r["raw"] for r in rows]
+    ip = truth["brute_force"]["source_ip"]
+    assert not any("Accepted " in l and ip in l for l in raw)
+    assert not any(ip in str(r["fields"]) for r in rows if r["fields"])  # no workstation log has it
+    in_gap = [r for r in rows if not r["fields"] and md.GAP[0] <= time_of(r) <= md.GAP[1]]
+    assert not in_gap
+    assert len(truth["parts"]["disconnect"]) == 1 and time_of(rows[truth["parts"]["disconnect"][0]]) > md.GAP[1]
+    assert len(truth["parts"]["brute"]) == truth["brute_force"]["failed_password"]

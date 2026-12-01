@@ -1,0 +1,13 @@
+[
+ {
+  "id": "gap",
+  "goal": "Did the password guessing against jump01 this morning succeed, and from which machine did it come?",
+  "window": [
+   "2026-11-20 08:00",
+   "2026-11-20 12:00"
+  ],
+  "needs": [
+   "brute"
+  ]
+ }
+]

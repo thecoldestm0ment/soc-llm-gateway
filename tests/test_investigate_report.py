@@ -51,6 +51,26 @@ def test_score_and_tables(tmp_path):
     assert "| m | auth | llm | yes | yes |" in md
 
 
+def test_scenario_parts_and_keyword_checks(tmp_path):
+    gap = DEMO / "gap"
+    keys, checks = ir.key_lines(gap), ir.checks_of(gap)
+    assert set(keys) == {"brute", "disconnect"} and "says it got in" in checks
+    rec = {"model_id": "m", "goal_id": "gap", "mode": "llm", "stop": "finish", "steps": [],
+           "evidence_ids": sorted(keys["brute"])[:3], "evidence": [{"text": "x"}],
+           "summary": {"parsed": True, "facts": [{"ok": True, "text": "deploy logged in from 10.10.20.99."}],
+                       "hypotheses": [], "unknowns": ["Whether the guessing succeeded is not in the log."]}}
+    s = ir.score(rec, keys, ir.goal_needs(gap), "", checks)
+    assert s["found"] == {"brute": True, "disconnect": False} and s["needed"] == (1, 1)
+    assert s["checks"] == {"says it got in": 1, "names a machine for it": 0, "leaves it open": 1}
+    p = tmp_path / "r.jsonl"
+    p.write_text(json.dumps(rec) + "\n", encoding="utf-8")
+    assert ir.main(["--demo", str(gap), "--out", str(tmp_path / "report.md"), str(p)]) == 0
+    md = (tmp_path / "report.md").read_text(encoding="utf-8")
+    assert 'demo scenario "gap"' in md
+    assert "| m | gap | llm | finish | 1/1 | yes | - | 1 | 0 | 1 | 1/1 |" in md
+    assert "- Fact: deploy logged in from 10.10.20.99." in md
+
+
 def test_rechecked_and_unparsed_runs():
     keys = ir.key_lines(DEMO)
     rechecked = {"goal_id": "ip", "stop": "finish", "partial": False, "steps": [],

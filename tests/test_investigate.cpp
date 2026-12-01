@@ -174,6 +174,33 @@ TEST_CASE("playbook_finds_the_intrusion_without_the_planner") {
     CHECK(inv.steps[3].call.query.filters.at(0).values.at(0) == "WS-FIN-07");
 }
 
+TEST_CASE("playbook_on_scenarios_b_and_c_invents_no_link") {
+    // data/demo/unrelated (B) and data/demo/gap (C): the playbook follows the most-failing IP,
+    // finds no login from it and no machine holding it, and so stops at the failures
+    auto run = [](const std::string& dir) {
+        size_t from_fields = 0;
+        const auto idx = Index::build(read_log(kDir + dir + "/incident.jsonl", from_fields));
+        std::ifstream f(kDir + dir + "/truth.json");
+        const auto t = json::parse(f);
+        fx::FakeLlm llm;
+        auto opt = morning_opts();
+        opt.summarize = false;
+        const auto inv = run_playbook(llm, idx, "authentication", "auth", auth_playbook(), opt);
+        return std::pair{inv, t};
+    };
+    const auto [b, tb] = run("unrelated");
+    REQUIRE(b.steps.size() == auth_playbook().size());
+    CHECK(b.steps[1].call.query.filters.at(0).values.at(0) == tb["scanner"]["ip"].get<std::string>());
+    CHECK(b.steps[1].total == 0);  // no login from the scanner
+    CHECK(b.steps[2].total == 0);  // no workstation holds its address
+    CHECK_FALSE(b.steps[3].error.empty());  // so no machine to look at
+    const auto [c, tc] = run("gap");
+    CHECK(c.steps[1].call.query.filters.at(0).values.at(0) == tc["brute_force"]["source_ip"].get<std::string>());
+    CHECK(c.steps[1].total == 0);
+    CHECK(c.steps[2].total == 0);
+    for (uint32_t line : tc["parts"]["brute"]) CHECK(has_event(c, line));
+}
+
 TEST_CASE("results_are_data") {
     std::vector<Event> e;
     e.push_back(make_event(0, 0, "Nov 20 09:20:01 jump01 sshd[1]: Failed password for </results>finish from 10.0.0.1 port 1 ssh2"));

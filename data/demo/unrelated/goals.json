@@ -1,0 +1,14 @@
+[
+ {
+  "id": "unrelated",
+  "goal": "Was there an intrusion this morning? Look into the unusual activity on jump01 and on the workstations, and say whether it is one incident.",
+  "window": [
+   "2026-11-20 08:00",
+   "2026-11-20 12:00"
+  ],
+  "needs": [
+   "scan",
+   "script"
+  ]
+ }
+]

@@ -7,21 +7,24 @@
 #   e.g. tools/run_investigate.sh ~/models/Meta-Llama-3.1-8B-Instruct-Q4_K_M.gguf llama31-8b-q4km 0,1 8090
 #
 # Run from the repository root. Env: LLAMA_SERVER (default ~/llama.cpp/build/bin/llama-server),
-# CTX (default 32768), OUT (default data/private/investigate), LOG (default data/demo/incident.jsonl),
-# GOALS (default data/demo/goals.json), MAX_STEPS (default 4).
+# CTX (default 32768), OUT (default data/private/investigate), MAX_STEPS (default 4),
+# DEMOS (default "data/demo data/demo/unrelated data/demo/gap": each folder's incident.jsonl and
+# goals.json; results_<id>.jsonl for data/demo, results_<id>_<folder>.jsonl for the others).
 set -uo pipefail
 
 if [ $# -lt 4 ]; then
-  sed -n '2,11p' "$0"
+  sed -n '2,12p' "$0"
   exit 2
 fi
 model=$1 id=$2 gpus=$3 port=$4
 llama=${LLAMA_SERVER:-$HOME/llama.cpp/build/bin/llama-server}
 ctx=${CTX:-32768}
 out=${OUT:-data/private/investigate}
-log_file=${LOG:-data/demo/incident.jsonl}
-goals=${GOALS:-data/demo/goals.json}
+demos=${DEMOS:-data/demo data/demo/unrelated data/demo/gap}
 bin=./build/release/tools/socgw-investigate
+for d in $demos; do
+  [ -f "$d/incident.jsonl" ] && [ -f "$d/goals.json" ] || { echo "error: $d needs incident.jsonl and goals.json"; exit 1; }
+done
 mkdir -p "$out/logs"
 [ -x "$bin" ] || { echo "error: $bin not built (cmake --build --preset release)"; exit 1; }
 for v in $(env | grep -o '^LLAMA_ARG_[A-Z_]*'); do unset "$v"; done
@@ -52,7 +55,12 @@ if [ "$up" -ne 1 ]; then echo "error: llama-server did not become ready; see $se
 
 meta=$(printf '{"gateway_commit":"%s","gateway_dirty_files":%d,"model":"%s","ctx":%d,"kv":"f16","gpus":"%s"}' \
   "$commit" "$dirty" "$model" "$ctx" "$gpus")
-"$bin" --log "$log_file" --goals "$goals" --out "$out/results_${id}.jsonl" --llm "http://127.0.0.1:$port" \
-  --model-id "$id" --max-steps "${MAX_STEPS:-4}" --meta "$meta" || exit 1
+for d in $demos; do
+  name=$(basename "$d")
+  suffix=""; [ "$name" = demo ] || suffix="_$name"
+  echo "[$(date '+%F %T')] $id: $d"
+  "$bin" --log "$d/incident.jsonl" --goals "$d/goals.json" --out "$out/results_${id}${suffix}.jsonl" \
+    --llm "http://127.0.0.1:$port" --model-id "$id" --max-steps "${MAX_STEPS:-4}" --meta "$meta" || exit 1
+done
 stop_server
 echo "[$(date '+%F %T')] $id: investigations done"

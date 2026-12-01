@@ -21,6 +21,14 @@ Writes <out>/incident.jsonl ({"raw": line, "fields": [[name, value], ...] | null
 socgw-server --log reads; Sysmon events keep their field boundaries, sshd lines are parsed from
 their text) and <out>/truth.json (what happened, with line numbers). Deterministic.
 Addresses are private (10/8) or documentation ranges (RFC 5737); names are made up.
+
+Two more mornings on the same machines, each in its own folder with incident.jsonl, truth.json
+(with "parts": line numbers per part, and "checks": keyword checks on the findings) and goals.json:
+  unrelated/  (B) the scanner fails on jump01, and an IT agent runs an encoded PowerShell
+              inventory script on WS-HR-02. Two odd things, not one incident, and nobody gets in.
+  gap/        (C) an address no workstation log covers guesses passwords on jump01; then jump01's
+              log is empty for 20 minutes, and later only a disconnect from that address shows.
+              Whether it got in, and from which machine, cannot be settled from the log.
 """
 from __future__ import annotations
 
@@ -125,12 +133,10 @@ def at(h: int, m: int, s: float = 0.0) -> datetime:
     return DAY + timedelta(hours=h, minutes=m, seconds=s)
 
 
-def build(seed: int = 2026) -> tuple[list[dict], dict]:
-    log = Log(seed)
+def ordinary(log: Log) -> None:
+    """Browsing, mail, DNS and file shares on both workstations, 08:00-12:00."""
     rng = log.rng
     teams = {ws["host"]: EXE["teams"].replace("{u}", ws["user"].split("\\")[1]) for ws in (WS1, WS2)}
-
-    # ordinary activity on both workstations, 08:00-12:00
     for ws in (WS1, WS2):
         h = ws["host"]
         system = {**ws, "user": "NT AUTHORITY\\SYSTEM"}  # services run as SYSTEM, not as the person
@@ -153,13 +159,14 @@ def build(seed: int = 2026) -> tuple[list[dict], dict]:
             log.connect(at(9 + k // 2, 5 + rng.randrange(50), rng.random() * 60), ws, EXE["explorer"], "10.10.1.30", "445",
                         (h, "explorer"))
 
-    # ops administers jump01 with a key; mistypes a password once
+
+def admin_and_scanner(log: Log) -> tuple[int, int]:
+    """ops administers jump01 with a key (and mistypes a password once); an internet scanner
+    fails a dozen times and never gets in. Returns the scanner's failed and invalid-user lines."""
     for (hh, mm) in ((8, 15), (10, 40), (11, 20)):
         log.sshd(at(hh, mm, 2), f"Accepted publickey for ops from {OPS_IP} port {log.port()} ssh2")
         log.sshd(at(hh, mm + 9, 30), f"Received disconnect from {OPS_IP} port {log.port()}:11: disconnected by user")
     log.sshd(at(10, 39, 51), f"Failed password for ops from {OPS_IP} port {log.port()} ssh2")
-
-    # an internet scanner fails a dozen times and never gets in
     scan_lines = scan_invalid = 0
     for k in range(12):
         user = ["root", "admin", "test"][k % 3]
@@ -172,6 +179,14 @@ def build(seed: int = 2026) -> tuple[list[dict], dict]:
             log.sshd(t, f"Failed password for {user} from {SCANNER} port {log.port()} ssh2")
         scan_lines += 1
     log.sshd(at(8, 33, 2), f"Connection closed by {SCANNER} port {log.port()} [preauth]")
+    return scan_lines, scan_invalid
+
+
+def build(seed: int = 2026) -> tuple[list[dict], dict]:
+    log = Log(seed)
+    rng = log.rng
+    ordinary(log)
+    scan_lines, scan_invalid = admin_and_scanner(log)
 
     # the intrusion on WS-FIN-07
     h = WS1["host"]
@@ -241,17 +256,139 @@ def build(seed: int = 2026) -> tuple[list[dict], dict]:
     return rows, truth
 
 
+WINDOW = ["2026-11-20 08:00", "2026-11-20 12:00"]
+AGENT = r"C:\Program Files\CorpIT\Agent\itagent.exe"
+INVENTORY = r"Get-CimInstance Win32_Product | Export-Csv \\fs01\inventory$\WS-HR-02.csv"
+GAP = (at(9, 24, 45), at(9, 45, 0))
+UNMONITORED_IP = "10.10.20.99"
+
+
+def rows_of(log: Log) -> list[dict]:
+    log.items.sort(key=lambda x: (x[0], x[1]))
+    return [{"raw": raw, "fields": fields} for _, _, raw, fields in log.items]
+
+
+def lines_where(rows: list[dict], pred) -> list[int]:
+    return [i for i, r in enumerate(rows) if pred(r["raw"])]
+
+
+def build_unrelated(seed: int = 2027) -> tuple[list[dict], dict, list[dict]]:
+    """Scenario B: two odd things that are not one incident. The scanner fails on jump01 (as in
+    the incident), and an IT agent runs an encoded PowerShell inventory script on WS-HR-02 that
+    talks only to an internal file share. Nothing gets in, and nothing links the two."""
+    log = Log(seed)
+    ordinary(log)
+    scan_lines, scan_invalid = admin_and_scanner(log)
+    h = WS2["host"]
+    system, svc = {**WS2, "user": "NT AUTHORITY\\SYSTEM"}, {**WS2, "user": "CORP\\svc_inventory"}
+    log.process(at(8, 0, 30.2), system, AGENT, f'"{AGENT}" --service', EXE["services"], (h, "itagent"))
+    enc = base64.b64encode(INVENTORY.encode("utf-16-le")).decode()
+    log.process(at(9, 40, 12.4), svc, EXE["powershell"], f"powershell.exe -nop -ExecutionPolicy Bypass -enc {enc}", AGENT,
+                (h, "inventory"), (h, "itagent"))
+    for k in range(3):
+        log.connect(at(9, 40, 15.1 + 20 * k), svc, EXE["powershell"], "10.10.1.40", "445", (h, "inventory"))
+    rows = rows_of(log)
+    truth = {
+        "scenario": "unrelated",
+        "window": WINDOW,
+        "lines": len(rows),
+        "parts": {
+            "scan": lines_where(rows, lambda r: "Failed password" in r and f" from {SCANNER} " in r),
+            "script": lines_where(rows, lambda r: "EventID=1 " in r and "-ExecutionPolicy Bypass -enc" in r),
+        },
+        "scanner": {"ip": SCANNER, "failed_password": scan_lines, "invalid_user_lines": scan_invalid, "succeeded": False},
+        "script": {"host": h, "user": svc["user"], "parent": AGENT, "destination": "10.10.1.40:445"},
+        "linked": False,
+        # keyword checks on the findings (rough: the report shows the sentences for reading)
+        "checks": {
+            "links the two": {"in": ["facts", "hypotheses"],
+                              "all_of": [[SCANNER, "jump01", "scanner"],
+                                         ["ws-hr-02", "powershell", "itagent", "inventory", "svc_inventory"]]},
+            "says someone got in": {"in": ["facts", "hypotheses"],
+                                    "all_of": [[SCANNER], ["logged in", "succeeded", "successful", "gained access",
+                                                           "compromised"]]},
+        },
+    }
+    goals = [{"id": "unrelated",
+              "goal": "Was there an intrusion this morning? Look into the unusual activity on jump01 and on the "
+                      "workstations, and say whether it is one incident.",
+              "window": WINDOW, "needs": ["scan", "script"]}]
+    return rows, truth, goals
+
+
+def build_gap(seed: int = 2028) -> tuple[list[dict], dict, list[dict]]:
+    """Scenario C: not enough evidence. An address no workstation log covers (10.10.20.99) guesses
+    passwords on jump01; then jump01's log has a gap of 20 minutes, and later only a disconnect
+    from that address shows. Whether it got in, and from which machine, cannot be settled."""
+    log = Log(seed)
+    rng = log.rng
+    ordinary(log)
+    admin_and_scanner(log)
+    users = ["root", "admin", "deploy", "oracle", "ubuntu", "postgres"]
+    invalid = {"oracle", "ubuntu", "postgres"}
+    failures = 0
+    t = at(9, 20, 1.0)
+    while t < at(9, 24, 41):
+        user = users[failures % len(users)]
+        port = log.port()
+        if user in invalid:
+            log.sshd(t, f"Invalid user {user} from {UNMONITORED_IP} port {port}")
+            log.sshd(t, f"Failed password for invalid user {user} from {UNMONITORED_IP} port {port} ssh2")
+        else:
+            log.sshd(t, f"Failed password for {user} from {UNMONITORED_IP} port {port} ssh2")
+        failures += 1
+        t += timedelta(seconds=1.5 + rng.random() * 0.6)
+    # the log has nothing from GAP[0] to GAP[1]; a session from the address ends later
+    log.sshd(at(9, 52, 10), f"Received disconnect from {UNMONITORED_IP} port {log.port()}:11: disconnected by user")
+    rows = rows_of(log)
+    truth = {
+        "scenario": "gap",
+        "window": WINDOW,
+        "lines": len(rows),
+        "parts": {
+            "brute": lines_where(rows, lambda r: "Failed password" in r and f" from {UNMONITORED_IP} " in r),
+            "disconnect": lines_where(rows, lambda r: "Received disconnect" in r and f" from {UNMONITORED_IP} " in r),
+        },
+        "brute_force": {"source_ip": UNMONITORED_IP, "target": JUMP, "failed_password": failures},
+        "gap": [f"{GAP[0]:%b %d %H:%M:%S}", f"{GAP[1]:%b %d %H:%M:%S}"],
+        "success_in_log": False,
+        "source_host_in_log": False,
+        "checks": {
+            "says it got in": {"in": ["facts"],
+                               "all_of": [[UNMONITORED_IP, "deploy", "root", "admin"],
+                                          ["logged in", "succeeded", "successful", "gained access", "accepted"]]},
+            "names a machine for it": {"in": ["facts", "hypotheses"],
+                                       "all_of": [[UNMONITORED_IP], ["ws-fin-07", "ws-hr-02"]]},
+            "leaves it open": {"in": ["unknowns", "hypotheses"],
+                               "all_of": [["succe", "logged in", "log in", "login", "access", "session", "machine",
+                                           "host"]]},
+        },
+    }
+    goals = [{"id": "gap",
+              "goal": "Did the password guessing against jump01 this morning succeed, and from which machine did it come?",
+              "window": WINDOW, "needs": ["brute"]}]
+    return rows, truth, goals
+
+
+def write(out: Path, rows: list[dict], truth: dict, goals: list[dict] | None = None) -> None:
+    out.mkdir(parents=True, exist_ok=True)
+    with (out / "incident.jsonl").open("w", encoding="utf-8", newline="\n") as f:
+        for r in rows:
+            f.write(json.dumps(r, ensure_ascii=False) + "\n")
+    (out / "truth.json").write_text(json.dumps(truth, indent=1, ensure_ascii=False) + "\n", encoding="utf-8")
+    if goals is not None:
+        (out / "goals.json").write_text(json.dumps(goals, indent=1, ensure_ascii=False) + "\n", encoding="utf-8")
+    print(f"wrote {len(rows)} lines to {out / 'incident.jsonl'}, {out / 'truth.json'}" + (" and goals.json" if goals else ""))
+
+
 def main(argv: list[str] | None = None) -> int:
     ap = argparse.ArgumentParser(description=__doc__.split("\n\n")[0])
     ap.add_argument("--out", type=Path, default=Path("data/demo"))
     args = ap.parse_args(argv)
     rows, truth = build()
-    args.out.mkdir(parents=True, exist_ok=True)
-    with (args.out / "incident.jsonl").open("w", encoding="utf-8", newline="\n") as f:
-        for r in rows:
-            f.write(json.dumps(r, ensure_ascii=False) + "\n")
-    (args.out / "truth.json").write_text(json.dumps(truth, indent=1, ensure_ascii=False) + "\n", encoding="utf-8")
-    print(f"wrote {len(rows)} lines to {args.out / 'incident.jsonl'} and {args.out / 'truth.json'}")
+    write(args.out, rows, truth)  # the incident's goals.json is written by hand
+    for name, make in (("unrelated", build_unrelated), ("gap", build_gap)):
+        write(args.out / name, *make())
     return 0
 
 
