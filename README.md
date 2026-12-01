@@ -45,7 +45,8 @@ case, and whole-log prompting fails at it. Open-ended questions are not measured
 200 runs: the same 25 questions at 8 lengths. The planner's query does not depend on the length,
 so every retrieve question is right at all 8 lengths or at none. Read the retrieve rows as out
 of 25. Details, caveats and the fixes these results point to:
-[docs/m2_results.md](docs/m2_results.md).
+[docs/m2_results.md](docs/m2_results.md). The larger design decisions, with the issues and
+numbers behind them: [docs/decisions.md](docs/decisions.md).
 
 The M3.1 numbers are re-runs on the same questions after fixes made from the M3 run's errors.
 They show the fixes work on those questions, not how the gateway does on new ones.

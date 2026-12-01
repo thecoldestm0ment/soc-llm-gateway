@@ -1,0 +1,247 @@
+# Design decisions and the issues behind them
+
+The larger choices made while building the gateway: the problem, the options weighed, what was
+chosen, and the numbers that led there or came after. New entries are added as decisions are
+made; an entry is not rewritten when a later one changes it.
+
+Milestones: M0 offline verifier, M1 the gateway, M2 GPU evaluation, M2.1–M2.3 fixes, M3
+injection, time, report and investigation. Code versions of the GPU runs: M2.2, M3.0
+(`e977a3e`), M3.1 (`71f2805`).
+
+| # | Decision | When | Status |
+| --- | --- | --- | --- |
+| 1 | Look the events up first; the whole log in the prompt is only a baseline | M0 | kept |
+| 2 | Check each IOC against the event it must come from | M0 | kept |
+| 3 | The planner writes a constrained, read-only query | M1 | kept |
+| 4 | Index Sysmon from its source fields, not from the rendered line | M2.1 | kept |
+| 5 | A cut or malformed reply is never verified; LLM failures are system errors | M2.1 | kept |
+| 6 | Number the lines shown from 1, in prompt order | M2.2–M2.3 | kept |
+| 7 | Retry an empty query with feedback counted from the index | M2.3 | kept |
+| 8 | Answer from the found field (`lookup`) as a planner-only baseline | M2.1 | kept |
+| 9 | The planner sees no log text | M3 | kept, relaxed by 13 |
+| 10 | Compare times as times, not as text | M3 | kept |
+| 11 | Remove `@timestamp` as a filter field, and do not revert it | M3.1 | kept |
+| 12 | Re-run in new folders and label re-runs as regression checks | M3.1 | kept |
+| 13 | A gateway-controlled tool loop for multi-step investigation | M3 | proof of concept |
+| 14 | Findings split into facts, hypotheses and open questions; facts checked | M3 | kept |
+| 15 | Report why an investigation stopped, apart from what it found | M3 | kept |
+| 16 | Negation and CIDR as query operators | M3 | in progress |
+| 17 | Times written in the question take precedence over the planner's | M3 | in progress |
+| 18 | Evaluation rules: numbers only, distinct questions, private data stays private | M0–M3 | kept |
+
+## 1. Look the events up first; the whole log in the prompt is only a baseline
+
+- **Problem.** Local 8–12B models fail when a whole long security log goes into the prompt
+  (memory-cliff: S8 Sysmon hash questions, 36–48% at 96K–129K tokens with an uncompressed KV
+  cache). Most wrong answers are hashes copied from another event.
+- **Options.** (a) The whole log, or 32K chunks queried in parallel. (b) The LLM writes a
+  constrained query, a C++ index finds the events, the model reads only those. (c) An existing
+  search engine (Elastic, OpenSearch) with an LLM on top.
+- **Decision.** (b). (a) stays as the baseline. (c) was rejected: a heavy install on a server
+  without root, and it would hide the systems work this project is about. Commercial SOC
+  assistants also query first and let the model read the results.
+- **Evidence (M2).** S8 retrieve 200/200 at every length from 2K to 129K, against 57.5–79.5%
+  for the whole log. At 96K and above, latency p50 was 1.9–4.0 s against 68–164 s.
+
+## 2. Check each IOC against the event it must come from
+
+- **Problem.** A wrong answer usually holds a real value from the log, so checking that the
+  value occurs somewhere in the log passes it.
+- **Decision.** Bind every hash and IP in the answer to an event the answer may rely on:
+  - target mode: the single event the query found;
+  - cited mode: the events the answer cites, which must be among those shown.
+  Verdicts: verified, swapped (another event's value), fabricated (nowhere), algorithm
+  confusion. Prose is not checked.
+- **Evidence.** M0, offline on 800 real answers: 192 of 192 wrong answers blocked, 0 of 608
+  right answers blocked. M2: no wrong retrieve answer passed as verified. With the whole log,
+  16–20 wrong answers per model passed in cited mode, because they cited the line their wrong
+  value came from. This is the known limit of cited checking.
+
+## 3. The planner writes a constrained, read-only query
+
+- **Decision.** llama-server's JSON-schema output, then the gateway checks the query again:
+  allowed fields only, values always an array, bounded limits, no write operations.
+- **Evidence (M1).** On a local 0.5B model and on Llama 8B, every planner reply was valid JSON
+  that passed the checks.
+
+## 4. Index Sysmon from its source fields, not from the rendered line
+
+- **Problem (external review, M2.1).** Fields were inferred from the rendered `Name=value`
+  text. A value containing `Hashes=...` could plant a fake hash field. On the real S8 lines, 47
+  of 75,374 lines had values that contained field names.
+- **Decision.** Export the fields with explicit boundaries (CSV to JSONL) and index those.
+
+## 5. A cut or malformed reply is never verified; LLM failures are system errors
+
+- **Decision (M2.1).** A reply cut at the token limit, or not the expected JSON, is
+  `malformed`. When the LLM fails, the finished stages are kept, and the report counts the run
+  as a system error, not as a verifier block or a planner miss.
+- **Why.** Otherwise a crash or a context overflow would look like the verifier working.
+
+## 6. Number the lines shown from 1, in prompt order
+
+- **Problem (M2).** With 0-based ids, models cited `1` for `[E#0]`. 149 of 800 right S8 answers
+  failed the citation check.
+- **Decision.** Number the lines `[E#1]`…`[E#n]` in the order shown, and map cited numbers back
+  through that list. The answer schema bounds the numbers and their count, after a 0.5B model
+  looped on `1, 1, 1, …`.
+- **Evidence.** Right answers failing the citation check: 149 → 17 (M2.2) → 0 (M3.0).
+
+## 7. Retry an empty query with feedback counted from the index
+
+- **Problem.** Llama 8B put user names in `process.name`, so S6 queries found nothing (44–60%).
+  A retry that only said "nothing matched" rescued 0 of 192 (M2.2).
+- **Options.** (a) A generic retry. (b) Drop or widen conditions automatically. (c) Tell the
+  planner how many events each condition matches alone, and in which fields an unmatched value
+  does occur.
+- **Decision.** (c), worded as "move the value to the right field, never drop a condition the
+  question states". Dropping a condition can answer with another user's IP. When the log lacks
+  the value, "nothing matches" is the right answer.
+- **Evidence (M3.0).** The retry rescued 104 of 120 and 88 of 120 empty queries, all finding
+  the answer event. Llama S6: 44 → 92% (f16), 60 → 84% (q4_0).
+
+## 8. Answer from the found field (`lookup`) as a planner-only baseline
+
+- **Decision (M2.1).** Next to the model's answer, record the value of the query's
+  `answer_field` in the found event. It measures the planner alone.
+- **Evidence.** Under planted instructions inside the answer event (M3.0), `lookup` stayed
+  right: Gemma 100%, Llama 96%. The planted text cannot change the hash field.
+
+## 9. The planner sees no log text
+
+- **Decision (M3).** The planner's prompt holds no text from the log. Before, it showed one of
+  the log's timestamps as a format example; decision 10 made that unnecessary.
+- **Evidence (M3.0 injection set).** An instruction planted in another event never reached the
+  model in retrieve mode (0%). Planted in the answer event, it was followed in 39 of 63 (Gemma)
+  and 46 of 63 (Llama) answers. None of those passed as verified. With the whole log in the
+  prompt, 23 such answers passed.
+- **Later.** The investigation loop (13) shows the planner tables of log values. That exposure
+  is deliberate and limited (13).
+
+## 10. Compare times as times, not as text
+
+- **Problem.** A time range compared `@timestamp` as text, so the planner had to copy the log's
+  format exactly. Real Sysmon documents mix `09:45:30` and `09:45:30.046848`.
+- **Decision (M3).** Read times as times: ISO 8601 with any fraction digits, a date alone, the
+  syslog form. A date covers the day, and a minute covers the minute. Syslog has no year, so it
+  compares by month, day and time. Offsets other than `Z` are refused with the reason.
+- **Evidence (M3.0, 50 time questions per model).** Gemma: 95–100% with text or time
+  comparison. It rewrote the question's times into the log's format itself. Llama: 13–45% in
+  both conditions, because it seldom wrote a time range at all. The set measured where the
+  planner writes times more than the comparison.
+
+## 11. Remove `@timestamp` as a filter field, and do not revert it
+
+- **Problem (M3.0).** Llama filtered `@timestamp` with `in [from, to]` (which matches only the
+  two ends), `eq` or `prefix`, often with a made-up year. A question's `21:11:19.010`, copied
+  as `21:11:19.01`, missed an event because `process.start eq` compared text.
+- **Decision.** `eq`/`in` on time fields compare as times. `@timestamp` is no longer a filter
+  field, so `time` is the only way to write a range.
+- **Evidence (M3.1).** S8 Llama f16 192 → 200/200. Offline, on the M3.0 run's own queries, the
+  time-field fix alone finds the missed event 8 of 8. On the time set, Gemma 49 → 50 of 50.
+  Llama 13 → 8 of 50: it moved to the next time-like field, `process.start`, in 41 of 50
+  queries. No S6 event has that field.
+- **Why not revert.** Six of Llama's nine S6 hits in M3.0 were date-only questions answered with
+  `@timestamp prefix "0000-12-10"`, a path that works for whole days only. Reverting brings back
+  13 of 50 and queries whose meaning is wrong, and tunes the same 50 questions a third time.
+  Taking one wrong path away from a weak planner sent it down the next one. The fix in progress
+  is decision 17.
+
+## 12. Re-run in new folders and label re-runs as regression checks
+
+- **Decision.** Results are never overwritten. A re-run after fixes goes to a new folder, and
+  its numbers sit next to the originals.
+- **Caveats written with the numbers.** The M3.1 numbers come from the same questions the
+  fixes were made from: they show the fixes work there, not on new questions. The injection set
+  was not re-run, so its numbers are from `e977a3e`. The whole-log baseline mixes prompt
+  versions.
+
+## 13. A gateway-controlled tool loop for multi-step investigation
+
+- **Problem.** For one structured question, an index alone nearly suffices. The LLM earns its
+  place when the next step depends on what the last one found. A free agent, though, can wander,
+  repeat itself, and act on text planted in the log.
+- **Decision (M3, proof of concept).**
+  - The model picks one tool call per step: `group_by`, `search`, `count`, `finish`, with the
+    query DSL's filters and time.
+  - The gateway runs the call. It shows the result as a table of evidence rows built from fields,
+    cut, inside a data block.
+  - The gateway controls the loop: a step limit, no repeated calls, refusals with the reason, a
+    character cap on results. If the LLM fails, what was found is kept.
+  - A fixed rule-based playbook runs the same tools as a baseline.
+- **Evidence (M3.1, demo incident, one run per model and goal).**
+  - Needed parts found: Gemma 12B 2/2, 3/3, 1/2; Llama 8B 2/2, 3/3, 0/2.
+  - The playbook reached all six parts of the story. Neither model followed the attacking IP
+    back to its workstation.
+  - The egress goal failed because the DSL could not say "outside 10.0.0.0/8" (decision 16).
+  - The tools took under 1 ms per run. The one call that writes the findings took 47–58% of
+    the run's time.
+
+## 14. Findings split into facts, hypotheses and open questions; facts checked
+
+- **Decision (M3).** The model writes JSON. Each fact cites evidence rows. The gateway checks:
+  - every hash and IP belongs to a cited event;
+  - every user, host and program name of the log that the fact names belongs to a cited event;
+  - a stated count equals one cited row's count, or the number of distinct events of all cited
+    rows;
+  - every number in the sentence is such a count, a field value of a cited event, or a date
+    part;
+  - every time of day falls within a cited row's span.
+
+  Hypotheses and open questions are shown apart, unchecked.
+- **Issues found on real runs, and fixed.**
+  - Counts were added across rows. In an investigation two rows can hold the same events: Llama
+    cited the same 3 logins twice and wrote "6 logins".
+  - The number in the sentence was not checked, only the separate `count` field.
+  - `10.10.5.10:22` was read as the time 10:22.
+- **Evidence.** Rechecking the recorded M3.1 runs without the LLM (`socgw-investigate
+  --recheck`): 34 of 36 facts passed before, 35 of 36 after. No fact that passed now fails.
+- **Limits.** Other words are not checked: a fact can call connections "process starts" and
+  pass. Citing many rows loosens the checks.
+
+## 15. Report why an investigation stopped, apart from what it found
+
+- **Decision (M3, external review).** `stop` says why the loop ended. `finish` is the model's own
+  judgment. A run that hit the step limit, the result cap or an LLM failure is marked partial,
+  and its findings are not read as "nothing else happened". A call that writes its own time past
+  the investigation window is run and marked.
+- **Evidence.** Four of six LLM runs in M3.1 hit the 4-step limit.
+
+## 16. Negation and CIDR as query operators (in progress)
+
+- **Problem.** "Did a workstation connect outside 10.0.0.0/8?" could not be written. Llama filtered
+  `prefix 10.0.0.0` and found nothing in four steps.
+- **Options.** (a) A `not` flag on every filter, plus a `cidr` operator. (b) More operators.
+- **Decision.** (b): `eq`, `ne`, `in`, `not_in`, `prefix`, `contains`, `cidr`, `not_cidr`. A small
+  model picks one operator, rather than an operator and a flag. `not_prefix` and `not_contains`
+  wait until an investigation needs them.
+- **Semantics.** `cidr` is true when a value is a valid IP inside a listed range. `not_cidr` is
+  true when the field's values are valid IPs outside every listed range. A missing field or an
+  invalid IP makes both false. `ne` and `not_in` are false when the field is missing.
+
+## 17. Times written in the question take precedence over the planner's (in progress)
+
+- **Problem.** Decision 11.
+- **Options.** (a) Fill `time` only when the planner wrote none. (b) Use the range the question
+  states, correct the planner, and record the correction. (c) Remove `time` from the planner
+  entirely.
+- **Decision.** (b).
+  - When the question states a range ("between T1 and T2", "on DATE"), that range is used.
+  - A different planner `time`, or a time-field filter holding those times, is corrected, and the
+    correction is recorded.
+  - A question without a range expression (one `process.start` value) is left alone.
+  - (a) misses Llama's queries that had both a range and a `process.start` filter (15 of 50).
+    (c) loses ranges the code cannot read.
+- **Evaluation.** New questions whose documents and ranges do not overlap the first set, with
+  extraction off and on. The first 50 questions only check for regressions.
+
+## 18. Evaluation rules: numbers only, distinct questions, private data stays private
+
+- **Numbers only.** Results are descriptive (no significance tests), per condition, with
+  done/expected for every condition.
+- **Distinct questions.** Each bench task is the same 25 questions at 8 lengths, and the
+  retrieve planner's query does not depend on the length. Retrieve numbers are read as out of
+  25.
+- **Demo runs are not measurements.** One run per model and goal checks that the loop works.
+- **Data.** The real-log tasks derive from GPL-3.0 data and stay in `data/private`, never
+  committed. The demo incident is synthetic and public.
