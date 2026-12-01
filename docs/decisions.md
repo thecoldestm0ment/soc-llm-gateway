@@ -25,8 +25,8 @@ injection, time, report and investigation. Code versions of the GPU runs: M2.2, 
 | 13 | A gateway-controlled tool loop for multi-step investigation | M3 | proof of concept |
 | 14 | Findings split into facts, hypotheses and open questions; facts checked | M3 | kept |
 | 15 | Report why an investigation stopped, apart from what it found | M3 | kept |
-| 16 | Negation and CIDR as query operators | M3 | in progress |
-| 17 | Times written in the question take precedence over the planner's | M3 | in progress |
+| 16 | Negation and CIDR as query operators | M3 | implemented; GPU run pending |
+| 17 | Times written in the question take precedence over the planner's | M3 | implemented; GPU run pending |
 | 18 | Evaluation rules: numbers only, distinct questions, private data stays private | M0–M3 | kept |
 
 ## 1. Look the events up first; the whole log in the prompt is only a baseline
@@ -207,7 +207,7 @@ injection, time, report and investigation. Code versions of the GPU runs: M2.2, 
   the investigation window is run and marked.
 - **Evidence.** Four of six LLM runs in M3.1 hit the 4-step limit.
 
-## 16. Negation and CIDR as query operators (in progress)
+## 16. Negation and CIDR as query operators (implemented; GPU run pending)
 
 - **Problem.** "Did a workstation connect outside 10.0.0.0/8?" could not be written. Llama filtered
   `prefix 10.0.0.0` and found nothing in four steps.
@@ -219,7 +219,7 @@ injection, time, report and investigation. Code versions of the GPU runs: M2.2, 
   true when the field's values are valid IPs outside every listed range. A missing field or an
   invalid IP makes both false. `ne` and `not_in` are false when the field is missing.
 
-## 17. Times written in the question take precedence over the planner's (in progress)
+## 17. Times written in the question take precedence over the planner's (implemented; GPU run pending)
 
 - **Problem.** Decision 11.
 - **Options.** (a) Fill `time` only when the planner wrote none. (b) Use the range the question
@@ -234,6 +234,9 @@ injection, time, report and investigation. Code versions of the GPU runs: M2.2, 
     (c) loses ranges the code cannot read.
 - **Evaluation.** New questions whose documents and ranges do not overlap the first set, with
   extraction off and on. The first 50 questions only check for regressions.
+- **Checked offline.** The ranges of all 100 first-set questions and of all 100 new ones are read
+  as written. None is read from the 1,600 bench questions, which state no range. The planner's
+  prompt is unchanged, so off and on differ only in this step.
 
 ## 18. Evaluation rules: numbers only, distinct questions, private data stays private
 
