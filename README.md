@@ -20,16 +20,11 @@ different event. Commercial SOC assistants also query first and let the model re
 
 ## How a question is answered
 
-```mermaid
-flowchart LR
-  Q[Question] --> P[Planner LLM:<br/>JSON-schema query]
-  P --> C{Gateway checks<br/>and corrections}
-  C --> I[(C++ index:<br/>field postings,<br/>times, IOCs)]
-  I -- no events --> F[Index feedback:<br/>each condition's count,<br/>where the value occurs] --> P
-  I -- events --> R[Reasoner LLM:<br/>found lines, numbered]
-  R --> V{Verifier:<br/>IOC bound to event}
-  V --> A[Answer, verdict,<br/>source lines]
-```
+![Animated: a question goes to the planner LLM (a JSON-schema query), the gateway's checks and corrections, the C++ index (no events: index feedback back to the planner), the reasoner LLM (found lines only), the verifier (each IOC bound to its event), then the answer with its verdict and source line](docs/img/question_flow.svg)
+
+Times are p50 over 200 real Sysmon hash questions with Llama 3.1 8B (M3.3,
+[results, section 5](docs/m3_results.md#5-where-the-time-goes)). The example values come from
+the synthetic demo incident with Gemma 3 12B.
 
 - **The query** is grammar-constrained (llama-server JSON schema) and validated again. It uses
   an allowlist of ECS fields, eight operators (`eq`, `ne`, `in`, `not_in`, `prefix`, `contains`,
