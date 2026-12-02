@@ -29,8 +29,8 @@ injection, time, report and investigation. Code versions of the GPU runs: M2.2, 
 | 17 | Times written in the question take precedence over the planner's | M3 | kept (M3.2) |
 | 18 | Evaluation rules: numbers only, distinct questions, private data stays private | M0–M3 | kept |
 | 19 | A part of the story counts as focused only when a row is mostly about it | M3.2 | kept |
-| 20 | Drop filters on fields the log lacks, unless the question writes their value | M3.3 | estimated offline; GPU run pending |
-| 21 | The investigation loop tells the planner why a call found nothing | M3.3 | GPU run pending |
+| 20 | Drop filters on fields the log lacks, unless the question writes their value | M3.3 | kept |
+| 21 | The investigation loop tells the planner why a call found nothing | M3.3 | kept |
 
 ## 1. Look the events up first; the whole log in the prompt is only a baseline
 
@@ -313,6 +313,12 @@ injection, time, report and investigation. Code versions of the GPU runs: M2.2, 
   - Gemma unchanged, as it never made such a filter.
 
   A live run can differ, because the retry then happens or not, so the GPU run decides.
+- **Evidence (M3.3 run).**
+  - New time questions: Llama 24 of 50 with such filters kept (the M3.2 result, reproduced
+    exactly) and 50 of 50 with them dropped, all exact. First set: 50 of 50.
+  - Together with decision 17, Llama's time questions went from 9 to 50 of 50, with the same
+    planner and the same prompt.
+  - S8/S6 retrieve: the drop fired on one Llama S6 question and fixed it. Nothing was lost.
 - **Risk.** With the question's range not read, dropping the planner's only time-like filter
   (`process.start` on sshd lines) widens the result to every matching event of the log. The
   filter could never match, so the alternative was no result at all.
@@ -326,3 +332,10 @@ injection, time, report and investigation. Code versions of the GPU runs: M2.2, 
 - **Decision.** When a call selects nothing, the next message carries each condition's own count
   and where an unmatched value does occur, from the index. Filters dropped by decision 20 are
   named too. Both are recorded per step and shown in the steps table.
+- **Evidence (M3.3 run, one run per goal).**
+  - gap (C), Llama: after two empty calls it relaxed the failing condition (`event.action
+    contains password`), found the failures and left "whether it succeeded" open. Before, it had
+    no evidence.
+  - auth, Llama: three empty calls, then a useful one. Facts went 1 → 6 of 6.
+  - Gemma kept guessing external addresses on egress despite the feedback.
+  - One run per goal shows the mechanism works. It does not measure how often it does.

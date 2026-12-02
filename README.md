@@ -32,9 +32,10 @@ that hit the token limit, is `malformed`: nothing in it is verified.
 
 | | retrieve (this gateway) | whole log in the prompt |
 | --- | --- | --- |
-| Sysmon hash lookup (S8), Llama 3.1 8B and Gemma 3 12B, f16 or 4-bit KV | **200/200 at every length**, 2K–129K (M2.2); M3 run 792/800, the 8 misses one question; **800/800** in the M3.1 and M3.2 runs after the fix | 57.5–79.5% overall; 36–48% at 96K–129K |
+| Sysmon hash lookup (S8), Llama 3.1 8B and Gemma 3 12B, f16 or 4-bit KV | **200/200 at every length**, 2K–129K (M2.2); M3 run 792/800, the 8 misses one question; **800/800** in the M3.1–M3.3 runs after the fix | 57.5–79.5% overall; 36–48% at 96K–129K |
 | OpenSSH login IP (S6), Gemma 3 12B | **200/200** | 67.5–89.5% |
-| OpenSSH login IP (S6), Llama 3.1 8B | **80–96%** over the M3.0–M3.2 runs: 20–24 of the 25 questions (44–60% in M2.2, before the index-built retry) | 61–98.5% |
+| OpenSSH login IP (S6), Llama 3.1 8B | **80–96%** over the M3.0–M3.3 runs: 20–24 of the 25 questions (44–60% in M2.2, before the index-built retry) | 61–98.5% |
+| Time-range questions, 50 new per model (M3.3) | **Gemma 50/50; Llama 50/50** with the gateway's corrections (9/50 without: M3.2, same questions) | not run |
 | Latency p50 at 96K+ | 1.9 s (Llama), 4.0 s (Gemma) | 68 s, 164 s |
 | Wrong answers marked `verified` | 0 | 16–20 per model (cited mode) |
 | Right S8 answers whose citation failed the check | **0/800** (M3; 17/800 in M2.2) | |
@@ -202,10 +203,16 @@ time range, investigation scenarios B and C), with S8/S6 retrieve and both time 
   - The gateway now drops such a filter unless the question writes its value as a whole word,
     and records the drop. A condition the question states stays, and "nothing matches" stays
     the answer.
-  - Applied offline to the recorded M3.2 planner queries (`socgw-reverify --drop-absent`):
-    Llama 24 → 49 of 50 on the new time questions and 30 → 50 of 50 on the first set. Gemma
-    is unchanged.
-  - This is an estimate on recorded queries. The GPU run decides.
+  - Applied offline to the recorded M3.2 planner queries (`socgw-reverify --drop-absent`), the
+    estimate was 24 → 49 of 50 on the new questions.
+  - **M3.3 run (code `7b372fb`), new questions:** Llama went from 24 of 50 (kept, the M3.2
+    result exactly) to **50 of 50** (dropped). All 50 were exact: every gold line and nothing
+    else. The first set gave 50 of 50 too. Gemma stayed at 50 of 50 either way.
+  - With both corrections, Llama's time questions went from 9 to 50 of 50. The planner and its
+    prompt are unchanged: the gateway reads the range from the question and removes conditions
+    that cannot match.
+  - **S8/S6 retrieve:** the drop fired on one Llama S6 question (f16, all 8 lengths) and fixed
+    it (22 → 23 of 25). Nothing was lost anywhere.
 
 **Incident report (M3 Task 5):** `POST /report {from, to, host?, user?}` and the page `/report`.
 - **Tables from the index, no LLM.**
@@ -353,7 +360,20 @@ the Investigate panel on the report page, and `tools/socgw-investigate` for batc
     named.
   - Durations are checked against the cited row's span. Rechecked, Gemma's ip facts go from 1
     to 4 of 6: the three right durations pass, the two wrong ones still fail.
-  - The loop changes need a GPU run.
+- **GPU runs (M3.3, code `7b372fb`):**
+  - **gap (C), Llama:**
+    - In M3.2 it found nothing in three over-constrained calls and finished with no evidence.
+    - In M3.3 the feedback after two empty calls showed which condition selected nothing. Llama
+      relaxed it (`event.action contains password`), found the failures and grouped them by
+      address.
+    - Its open questions include "whether the password guessing was successful", which is the
+      right answer for this log. Needed 1/1, facts 6/6.
+  - **auth, Llama:** three calls with a Windows event code found nothing, each answered by the
+    feedback. The fourth grouped jump01's actions and focused the login. Facts went 1 → 6 of 6.
+  - **No field was dropped in any investigation:** the demo log mixes Sysmon and sshd, so every
+    field the models used exists somewhere.
+  - **Unchanged:** egress (Llama still used `source.ip`; Gemma still guessed addresses), B (both
+    stayed on jump01), and Gemma's ip and auth runs.
 
 All tests pass: 191 C++ test cases under ASan+UBSan and 46 Python tests.
 
