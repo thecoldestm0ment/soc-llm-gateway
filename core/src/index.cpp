@@ -48,13 +48,22 @@ Index Index::build(std::vector<Event> events) {
                 idx.times_[i] = parse_time(value, Bound::from);
                 break;
             }
-        for (const auto& [field, value] : e.fields) {
+        for (size_t k = 0; k < e.fields.size(); ++k) {
+            const auto& [field, value] = e.fields[k];
             auto& ids = idx.by_field_value_[field_key(field, value)];
             if (ids.empty() || ids.back() != e.id) ids.push_back(e.id);
             if (is_ioc_field(field) && !value.empty()) idx.by_ioc_[lowercase(value)].push_back({e.id, field});
+            const bool first = std::none_of(e.fields.begin(), e.fields.begin() + static_cast<std::ptrdiff_t>(k),
+                                            [&](const auto& p) { return p.first == field; });
+            if (first) ++idx.field_events_[field];
         }
     }
     return idx;
+}
+
+size_t Index::events_with(std::string_view field) const {
+    const auto it = field_events_.find(field);
+    return it == field_events_.end() ? 0 : it->second;
 }
 
 const Event& Index::event(uint32_t id) const {

@@ -3,6 +3,9 @@
 // the recorded query runs again on the task's index (built from exported Sysmon fields when the
 // task file has them) and the recorded answer is verified again. Records that cannot be
 // re-checked (old-format errors of retrieve runs) are copied with "needs_rerun": true.
+// --drop-absent: before the recorded query runs, drop its filters on fields the log lacks
+// (drop_absent_fields, with the task's question): what that correction would have done to the
+// recorded planner output (an estimate: a live run could have skipped or changed the retry).
 
 #include <fstream>
 #include <iostream>
@@ -13,8 +16,12 @@
 
 int main(int argc, char** argv) {
     std::string tasks, in_path, out_path;
-    for (int i = 1; i + 1 < argc; i += 2) {
-        const std::string f = argv[i], v = argv[i + 1];
+    bool drop_absent = false;
+    for (int i = 1; i < argc; ++i) {
+        const std::string f = argv[i];
+        if (f == "--drop-absent") { drop_absent = true; continue; }
+        if (i + 1 >= argc) { std::cerr << "socgw-reverify: missing value for " << f << "\n"; return 2; }
+        const std::string v = argv[++i];
         if (f == "--tasks") tasks = v;
         else if (f == "--in") in_path = v;
         else if (f == "--out") out_path = v;
@@ -66,7 +73,7 @@ int main(int argc, char** argv) {
             std::cerr << "socgw-reverify: no task " << old["key"] << " in " << tasks << "\n";
             return 1;
         }
-        const auto rec = socgw::reverify_record(it->second, old);
+        const auto rec = socgw::reverify_record(it->second, old, drop_absent);
         out << rec.dump() << "\n";
         if (!out) {
             std::cerr << "socgw-reverify: writing " << out_path << " failed\n";

@@ -105,12 +105,51 @@ TEST_CASE("ask_applies_the_question_range") {
     REQUIRE(on.question_time);
     CHECK(on.retrieved.ids == std::vector<uint32_t>{0, 1});
     CHECK(to_json(on, idx)["question_time"]["action"] == "added");
-    // off: the planner's query as written (process.start: no such field in sshd lines)
+    // both off (M3.1): the planner's query as written (process.start: no such field in sshd lines)
     fx::FakeLlm off_llm({planned, planned});
     AskOptions opt;
     opt.question_time = false;
+    opt.drop_absent_fields = false;
     const auto off = ask(off_llm, idx, question, Mode::retrieve, opt);
     CHECK_FALSE(off.question_time_on);
     CHECK_FALSE(off.question_time);
+    CHECK(off.retrieved.ids.empty());
+    // the question's range off, absent fields dropped: process.start goes, no range is left, so
+    // every failed password of the log comes (the third, 12:50:00, too)
+    fx::FakeLlm drop_llm({planned, answer});
+    AskOptions only_drop;
+    only_drop.question_time = false;
+    const auto dropped = ask(drop_llm, idx, question, Mode::retrieve, only_drop);
+    REQUIRE(dropped.absent_dropped.size() == 1);
+    CHECK(dropped.absent_dropped[0].field == "process.start");
+    CHECK(dropped.retrieved.ids == std::vector<uint32_t>{0, 1, 2});
+}
+
+TEST_CASE("ask_drops_filters_on_fields_the_log_lacks") {
+    // sshd lines only: no event.code; the planner wrote a Sysmon event code (M3.2)
+    std::vector<Event> e;
+    e.push_back(make_event(0, 0, "Dec 10 12:43:35 h sshd[1]: Failed password for root from 10.0.0.1 port 1 ssh2"));
+    e.push_back(make_event(1, 1, "Dec 10 12:43:40 h sshd[2]: Failed password for root from 10.0.0.2 port 2 ssh2"));
+    const auto idx = Index::build(std::move(e));
+    const std::string question = "Which failed password attempts were logged between Dec 10 12:43:35 and Dec 10 12:43:49?";
+    const std::string planned =
+        json{{"filters", {{{"field", "event.action"}, {"op", "eq"}, {"values", {"failed_password"}}},
+                          {{"field", "event.code"}, {"op", "eq"}, {"values", {"5380"}}}}},
+             {"answer_field", nullptr},
+             {"limit", 50}}
+            .dump();
+    const std::string answer = R"({"answer": "Two.", "evidence": [1, 2], "not_found": false})";
+    fx::FakeLlm on_llm({planned, answer});
+    const auto on = ask(on_llm, idx, question, Mode::retrieve);
+    CHECK(on.absent_fields_on);
+    REQUIRE(on.absent_dropped.size() == 1);
+    CHECK(on.absent_dropped[0].field == "event.code");
+    CHECK(on.retrieved.ids == std::vector<uint32_t>{0, 1});
+    CHECK(to_json(on, idx)["absent_fields_dropped"][0]["values"][0] == "5380");
+    fx::FakeLlm off_llm({planned, planned});
+    AskOptions opt;
+    opt.drop_absent_fields = false;
+    const auto off = ask(off_llm, idx, question, Mode::retrieve, opt);
+    CHECK(off.absent_dropped.empty());
     CHECK(off.retrieved.ids.empty());
 }

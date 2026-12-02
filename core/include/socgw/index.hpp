@@ -44,6 +44,9 @@ public:
     // in normalized form (lowercase), other fields as written.
     std::span<const uint32_t> find(std::string_view field, std::string_view value) const;
 
+    // How many events have `field` at all (0: no event of this log has it).
+    size_t events_with(std::string_view field) const;
+
     // Every hash or IP field (*.hash.*, *.pe.imphash, *.ip) that holds `normalized_value`
     // (as extract_iocs normalizes it). Empty if none.
     std::span<const IocRef> lookup_ioc(std::string_view normalized_value) const;
@@ -63,6 +66,7 @@ private:
 
     std::vector<Event> events_;
     Map<std::vector<uint32_t>> by_field_value_;  // field + '\x1f' + value -> ascending event ids
+    Map<size_t> field_events_;                   // field -> events that have it
     Map<std::vector<IocRef>> by_ioc_;            // lowercase IOC value -> bound fields
     std::vector<std::string> lower_raw_;         // raw lines in lowercase, for occurs_in_text
     std::vector<std::optional<LogTime>> times_;  // per event (time())

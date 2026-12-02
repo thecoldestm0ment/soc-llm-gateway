@@ -250,6 +250,20 @@ TEST_CASE("report_numbers_in_the_text_are_checked") {
     CHECK(check_fact(idx, r.timeline, "Seven events from 10.10.20.57 on 2026-11-20.", {fail, net}, std::nullopt).ok);
 }
 
+TEST_CASE("report_durations_are_checked_against_the_row_span") {
+    // M3.2: Gemma wrote how long rows ran; 3 of 5 were right (all flagged then), 2 wrong
+    const auto idx = incident();
+    const auto at = [](int h, int m, int s) { return LogTime{2026, 11, 20, (h * 3600LL + m * 60 + s) * 1'000'000}; };
+    const std::vector<EvidenceRow> rows = {
+        {"network", "chrome", 2, at(8, 5, 0), at(11, 56, 56), {1, 2}},      // 3h51m56s
+        {"network", "svchost", 2, at(8, 17, 34), at(11, 53, 20), {1, 2}}};  // 3h35m46s
+    CHECK(check_fact(idx, rows, "Chrome connected for 3 hours and 51 minutes.", {1}, std::nullopt).ok);
+    CHECK(check_fact(idx, rows, "Chrome connected for 3 hours and 52 minutes.", {1}, std::nullopt).ok);  // rounded
+    CHECK(check_fact(idx, rows, "Chrome connected for 231 minutes.", {1}, std::nullopt).ok);
+    CHECK_FALSE(check_fact(idx, rows, "svchost connected for 2 hours and 59 minutes.", {2}, std::nullopt).ok);
+    CHECK_FALSE(check_fact(idx, rows, "svchost connected for 1 hour and 40 minutes.", {2}, std::nullopt).ok);
+}
+
 TEST_CASE("report_ip_port_is_not_a_time") {
     // M3.1: "10.10.5.10:22" was read as the time 10:22
     std::vector<Event> e;

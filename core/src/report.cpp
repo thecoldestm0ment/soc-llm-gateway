@@ -574,9 +574,18 @@ Fact check_fact(const Index& idx, std::span<const EvidenceRow> rows, std::string
     // every number the text states is a count of the cited rows or a value they hold
     if (const auto numbers = scan_numbers(f.text); !numbers.empty()) {
         std::vector<int64_t> allowed = row_counts;
-        for (const auto* r : cited_rows)
+        for (const auto* r : cited_rows) {
             for (const auto* t : {&r->first, &r->last})
                 if (*t) allowed.insert(allowed.end(), {(*t)->year, (*t)->month, (*t)->day});
+            // how long the row ran ("3 hours and 51 minutes" for 08:05:00~11:56:56), within one day:
+            // hours, minutes, seconds, and minutes rounded to the nearest (M3.2: Gemma wrote durations)
+            if (!r->first || !r->last || r->first->year != r->last->year || r->first->month != r->last->month ||
+                r->first->day != r->last->day || r->last->micros < r->first->micros)
+                continue;
+            const int64_t s = (r->last->micros - r->first->micros) / kSecond, rounded = (s + 30) / 60;
+            allowed.insert(allowed.end(), {s / 3600, s % 3600 / 60, s % 60, s / 60, s, rounded, rounded / 60,
+                                           rounded % 60, (s + 1800) / 3600});
+        }
         for (uint32_t id : used)
             for (const auto& [field, value] : idx.event(id).fields)
                 if (all_digits(value) && value.size() <= 18) allowed.push_back(std::stoll(value));

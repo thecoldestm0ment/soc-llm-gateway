@@ -100,8 +100,9 @@ GroupResult group_by(const Index& idx, const Query& q, std::string_view field, s
 // checked), "count" (equals one cited row's count, or the number of distinct events of all the
 // cited rows: rows that share events are not added up), "numbers" (each number the text states,
 // in digits or as a word up to ninety-nine, is a cited row's count, that number of distinct
-// events, a value of a field of a cited event (a port, an event code) or a date part of a cited
-// row; numbers inside IPs, times, dates, paths and hashes are not counted), "time" (each
+// events, a value of a field of a cited event (a port, an event code), a date part of a cited
+// row, or a part of how long a cited row ran (hours, minutes, seconds; minutes also rounded);
+// numbers inside IPs, times, dates, paths and hashes and CIDR ranges are not counted), "time" (each
 // HH:MM[:SS] in the text falls within a cited row's first..last time of day). Other words are not
 // checked: a sentence can still call connections "process starts".
 struct FactCheck {

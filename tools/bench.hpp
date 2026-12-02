@@ -72,8 +72,10 @@ nlohmann::json bench_record(const BenchTask& t, const AskResult& r, const Index&
 // Keeps the recorded timings and time_match (a record without one is read the current way,
 // normalized). Adds "reverified": true, or "needs_rerun": true when the record lacks what is
 // needed (an old-format error record of a retrieve run lost its query) or its query no longer
-// passes (a time the current code cannot read; "reverify_note" says why).
-nlohmann::json reverify_record(const BenchTask& t, const nlohmann::json& old);
+// passes (a time the current code cannot read; "reverify_note" says why). drop_absent: first drop
+// the recorded query's filters on fields the log lacks (drop_absent_fields), as an estimate of
+// that correction on recorded planner output.
+nlohmann::json reverify_record(const BenchTask& t, const nlohmann::json& old, bool drop_absent = false);
 
 // done_key of every complete line of a results file (a cut last line is ignored); empty if the
 // file does not exist.

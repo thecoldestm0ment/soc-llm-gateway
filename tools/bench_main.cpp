@@ -1,11 +1,13 @@
 // socgw-bench --tasks <tasks.jsonl> --model-id <id> --mode retrieve|stuff --kv <label>
 //             --out <results.jsonl> [--meta <json>] [--llm http://127.0.0.1:8090] [--scenario S8|S6] [--max N]
-//             [--time-match normalized|text] [--question-time on|off]
+//             [--time-match normalized|text] [--question-time on|off] [--absent-fields drop|keep]
 // socgw-bench --parse-only --tasks <tasks.jsonl> [--model-id <id>]
 //
 // --time-match text: the M2 baseline of the M3 time comparison (M2 planner wording, time ranges
 // compared as text). --question-time off: the planner's time is used as written (M3.1); on (the
-// default) the range the question writes takes precedence. Both are part of the run's conditions.
+// default) the range the question writes takes precedence. --absent-fields keep: filters on fields
+// the log lacks stay (M3.2); drop (the default) drops those whose value the question does not
+// write. All three are part of the run's conditions.
 // --parse-only also counts @timestamp values the gateway cannot read as times and the questions
 // it reads a time range from, and, for the M3 time set, checks each task's gold lines against
 // the query the question means and the range it reads against the question's own.
@@ -38,6 +40,7 @@ struct Args {
     std::string mode = "retrieve";
     std::string time_match = "normalized";
     std::string question_time = "on";
+    std::string absent_fields = "drop";
     long max = -1;
     bool parse_only = false;  // no LLM: report how many document lines the parsers read
 };
@@ -116,6 +119,7 @@ bool parse(int argc, char** argv, Args& a, std::string& err) {
         else if (f == "--max") a.max = std::stol(v);
         else if (f == "--time-match") a.time_match = v;
         else if (f == "--question-time") a.question_time = v;
+        else if (f == "--absent-fields") a.absent_fields = v;
         else { err = "unknown option " + f; return false; }
     }
     if (a.parse_only) {
@@ -153,6 +157,7 @@ int check_meta(const Args& a) {
     now["model_id"] = a.model_id;
     now["time_match"] = a.time_match;
     now["question_time"] = a.question_time;
+    now["absent_fields"] = a.absent_fields;
     std::ifstream in(path);
     if (!in) {
         if (file_has_data(a.out)) {
@@ -205,6 +210,11 @@ int main(int argc, char** argv) {
         return 2;
     }
     opt.question_time = a.question_time == "on";
+    if (a.absent_fields != "drop" && a.absent_fields != "keep") {
+        std::cerr << "socgw-bench: --absent-fields must be drop or keep\n";
+        return 2;
+    }
+    opt.drop_absent_fields = a.absent_fields == "drop";
     if (const int rc = check_meta(a); rc != 0) return rc;
     const auto done = socgw::done_keys(a.out);
 

@@ -146,6 +146,8 @@ nlohmann::json bench_record(const BenchTask& t, const AskResult& r, const Index&
         {"time_match", std::string(to_string(r.time_match))},
         {"question_time_on", r.question_time_on},
         {"question_time", j["question_time"]},
+        {"absent_fields_on", r.absent_fields_on},
+        {"absent_fields_dropped", j["absent_fields_dropped"]},
         {"time_eval", time_eval(t, r, idx)},
         {"timings", j["timings"]},
     };
@@ -158,7 +160,7 @@ nlohmann::json run_bench_task(Llm& llm, const BenchTask& t, Mode mode, const std
     return bench_record(t, r, idx, kv, unparsed, structured);
 }
 
-nlohmann::json reverify_record(const BenchTask& t, const nlohmann::json& old) {
+nlohmann::json reverify_record(const BenchTask& t, const nlohmann::json& old, bool drop_absent) {
     const auto mode = parse_mode(old.at("mode").get<std::string>());
     if (!mode) throw std::invalid_argument("bad mode in record " + t.key);
     const std::string kv = old.at("kv").get<std::string>();
@@ -205,6 +207,10 @@ nlohmann::json reverify_record(const BenchTask& t, const nlohmann::json& old) {
             r.query_error = old.value("query_error", std::string("planner gave no query"));
         } else {
             r.query = std::move(recorded);
+            if (drop_absent) {
+                r.absent_fields_on = true;
+                r.absent_dropped = drop_absent_fields(*r.query, idx, t.question);
+            }
             r.retrieved = run_query(idx, *r.query);
             const size_t n = std::min<size_t>(old.value("context_included", size_t{0}), r.retrieved.ids.size());
             r.shown.assign(r.retrieved.ids.begin(), r.retrieved.ids.begin() + static_cast<std::ptrdiff_t>(n));
@@ -229,6 +235,10 @@ nlohmann::json reverify_record(const BenchTask& t, const nlohmann::json& old) {
     // the recorded query already holds the question's range, if the run applied it
     out["question_time_on"] = old.value("question_time_on", false);
     out["question_time"] = old.value("question_time", nlohmann::json(nullptr));
+    if (!drop_absent) {  // as the run recorded them; with --drop-absent, this re-check's own
+        out["absent_fields_on"] = old.value("absent_fields_on", false);
+        out["absent_fields_dropped"] = old.value("absent_fields_dropped", nlohmann::json::array());
+    }
     out["reverified"] = true;
     if (old.contains("verdict") && !old["verdict"].is_null()) out["verdict_before"] = old["verdict"];
     if (old.contains("retrieved_total") && old["retrieved_total"] != out["retrieved_total"])

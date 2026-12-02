@@ -255,6 +255,32 @@ TEST_CASE("stop_and_scope_are_reported") {
     CHECK(to_json(s)["steps"][0]["outside_window"] == true);
 }
 
+TEST_CASE("empty_results_get_index_feedback_and_made_up_fields_are_dropped") {
+    // M3.2: Llama filtered jump01 with a made-up event code three times, found nothing, finished
+    const std::string empty = call("search", {eq("host.name", "jump01"), eq("event.code", "4685")});
+    // the demo log has no DLL loads: a dll.path filter the goal does not write is dropped
+    const std::string made_up = call("count", {eq("event.action", "failed_password"), eq("dll.path", "evil.dll")});
+    fx::FakeLlm llm({empty, made_up, kFinish});
+    auto o = morning_opts();
+    o.summarize = false;
+    const auto inv = investigate(llm, demo(), "Did the password guessing on jump01 succeed?", o);
+    REQUIRE(inv.steps.size() == 3);
+    CHECK(inv.steps[0].total == 0);
+    CHECK(inv.steps[0].dropped.empty());  // event.code exists in this log (Sysmon)
+    CHECK(inv.steps[0].feedback.find("Each condition on its own") != std::string::npos);
+    const auto& told = llm.requests.at(1).messages.back().content;
+    CHECK(told.find("host.name eq \"jump01\"") != std::string::npos);
+    CHECK(told.find("event.code eq \"4685\": 0 events") != std::string::npos);
+    REQUIRE(inv.steps[1].dropped.size() == 1);
+    CHECK(inv.steps[1].dropped[0].field == "dll.path");
+    CHECK(inv.steps[1].total > 0);
+    CHECK(inv.steps[1].feedback.empty());
+    CHECK(llm.requests.at(2).messages.back().content.find("dropped dll.path eq evil.dll") != std::string::npos);
+    const auto j = to_json(inv);
+    CHECK(j["steps"][1]["dropped"][0]["field"] == "dll.path");
+    CHECK_FALSE(j["steps"][0]["feedback"].get<std::string>().empty());
+}
+
 TEST_CASE("recorded_run_is_rechecked_without_the_llm") {
     // rows: R1-R3 failures by IP, R4 deploy's login; the fact cites R4 with the right count
     fx::FakeLlm llm({kFailedByIp, kLoginsOfIp, kFinish, findings(4)});

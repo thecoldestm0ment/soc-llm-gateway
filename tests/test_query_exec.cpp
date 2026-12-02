@@ -130,3 +130,32 @@ TEST_CASE("ip_ranges_parse_and_match") {
     CHECK_FALSE(parse_ip("10.0.0.1.5"));
     CHECK_FALSE(parse_ip("fe80::1%eth0"));
 }
+
+TEST_CASE("filters_on_fields_the_log_lacks") {
+    // fixture: Sysmon lines only (no event.action); M3.2 Llama filtered event.action eq "Process created"
+    auto idx = fixture_index();
+    CHECK(idx.events_with("event.code") == 4);
+    CHECK(idx.events_with("event.action") == 0);
+    Query made_up = q({{"event.code", Op::eq, {"1"}}, {"event.action", Op::eq, {"Process created"}}});
+    CHECK(run_query(idx, made_up).ids.empty());
+    const auto dropped = drop_absent_fields(made_up, idx, "Which process creation events were logged?");
+    REQUIRE(dropped.size() == 1);
+    CHECK(dropped[0].field == "event.action");
+    CHECK(made_up.filters.size() == 1);
+    CHECK_FALSE(run_query(idx, made_up).ids.empty());
+    // the question writes the value: it stays, and nothing matches is the answer
+    Query asked = q({{"event.code", Op::eq, {"1"}}, {"event.action", Op::eq, {"failed_password"}}});
+    CHECK(drop_absent_fields(asked, idx, "Which failed_password attempts did WS-01 log?").empty());
+    CHECK(asked.filters.size() == 2);
+    // a whole word only: "3" inside "13:17:12" is not the value 3
+    Query code = q({{"process.pid", Op::eq, {"4242"}}, {"event.action", Op::eq, {"3"}}});
+    CHECK(drop_absent_fields(code, idx, "between Dec 10 13:17:12 and 13:17:19").size() == 1);
+    // never down to a query that selects every event
+    Query only = q({{"event.action", Op::eq, {"x"}}});
+    CHECK(drop_absent_fields(only, idx, "q").empty());
+    CHECK(only.filters.size() == 1);
+    Query with_time = q({{"event.action", Op::eq, {"x"}}});
+    with_time.time = TimeRange{"2019-03-12T11:00:00Z", "2019-03-12T11:01:00Z"};
+    CHECK(drop_absent_fields(with_time, idx, "q").size() == 1);
+    CHECK(with_time.filters.empty());
+}

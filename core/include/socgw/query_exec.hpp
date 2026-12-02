@@ -29,6 +29,14 @@ struct QueryResult {
 // baseline, @timestamp compared as text.
 QueryResult run_query(const Index& idx, const Query& q);
 
+// A filter on a field that no event of the log has selects nothing (M3.2: Llama filtered Sysmon
+// logs with event.action eq "Process created", and sshd lines with Sysmon event codes, then kept
+// them after the retry feedback). Such a filter is dropped when none of its values is written in
+// `text` (the question, the investigation goal) as a whole word: the planner made it up. One whose
+// value the text writes stays, so "nothing matches" stays the answer to a question about it.
+// Nothing is dropped if that would leave no filter and no time. Returns the dropped filters.
+std::vector<Filter> drop_absent_fields(Query& q, const Index& idx, std::string_view text);
+
 // Why a query found nothing, for the planner's retry (M2.2: an 8B planner put user names in
 // process.name, and a retry that only restated the prompt's rules fixed none of 192 such queries).
 

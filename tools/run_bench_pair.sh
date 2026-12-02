@@ -15,14 +15,16 @@
 #      TIME_MATCH (default normalized; text = the M2 baseline of the M3 time comparison, written
 #      to results_*_m2time.jsonl next to the normalized results),
 #      QUESTION_TIME (default on; off = the planner's time as written, the M3.1 behaviour, written
-#      to results_*_noqt.jsonl; with TIME_MATCH=text it is always off).
+#      to results_*_noqt.jsonl; with TIME_MATCH=text it is always off),
+#      ABSENT_FIELDS (default drop; keep = filters on fields the log lacks stay, the M3.2
+#      behaviour, written to results_*_keepabsent.jsonl).
 # The task file, llama-server and model sha256, the gateway commit, ctx, the KV line of the server
 # log and the GPU names are passed to socgw-bench as the run's conditions (--meta): a results
 # file is never resumed under different ones.
 set -uo pipefail
 
 if [ $# -lt 4 ]; then
-  sed -n '2,21p' "$0"
+  sed -n '2,23p' "$0"
   exit 2
 fi
 model=$1 id=$2 gpus=$3 port=$4
@@ -42,6 +44,8 @@ case "$tm" in
   text) suffix="_m2time"; qt=off ;;
   *) echo "error: TIME_MATCH must be normalized or text"; exit 2 ;;
 esac
+af=${ABSENT_FIELDS:-drop}
+case "$af" in drop) ;; keep) suffix="${suffix}_keepabsent" ;; *) echo "error: ABSENT_FIELDS must be drop or keep"; exit 2 ;; esac
 mkdir -p "$out/logs"
 [ -x "$bench" ] || { echo "error: $bench not built (cmake --build --preset release)"; exit 1; }
 [ -f "$out/tasks.jsonl" ] || { echo "error: $out/tasks.jsonl missing (run tools/export_bench.py)"; exit 1; }
@@ -90,9 +94,9 @@ for kv in "${kvs[@]}"; do
   meta=$(printf '{"tasks_sha256":"%s","gateway_commit":"%s","gateway_dirty_files":%d,"llama_server":"%s","llama_server_sha256":"%s","model":"%s","model_sha256":"%s","ctx":%d,"kv":"%s","kv_cache_log":"%s","gpus":"%s","gpu_names":"%s"}' \
     "$tasks_sha" "$commit" "$dirty" "$llama" "$llama_sha" "$model" "$model_sha" "$ctx" "$kv" "$kv_log" "$gpus" "$gpu_names")
   for mode in ${MODES:-retrieve stuff}; do
-    echo "[$(date '+%F %T')] $id kv=$kv mode=$mode time=$tm question_time=$qt"
+    echo "[$(date '+%F %T')] $id kv=$kv mode=$mode time=$tm question_time=$qt absent_fields=$af"
     "$bench" --tasks "$out/tasks.jsonl" --model-id "$id" --mode "$mode" --kv "$kv" --meta "$meta" --time-match "$tm" \
-      --question-time "$qt" \
+      --question-time "$qt" --absent-fields "$af" \
       --llm "http://127.0.0.1:$port" --out "$out/results_${id}_${mode}_${kv}${suffix}.jsonl" ${MAX:+--max "$MAX"} || exit 1
   done
   stop_server

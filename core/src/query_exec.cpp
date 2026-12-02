@@ -161,6 +161,33 @@ QueryResult run_query(const Index& idx, const Query& q) {
     return out;
 }
 
+std::vector<Filter> drop_absent_fields(Query& q, const Index& idx, std::string_view text) {
+    const std::string low = lowercase(text);
+    auto word = [](char c) { return std::isalnum(static_cast<unsigned char>(c)) || c == '_'; };
+    auto written = [&](const std::string& value) {
+        const std::string v = lowercase(value);
+        if (v.empty()) return false;
+        for (size_t at = low.find(v); at != std::string::npos; at = low.find(v, at + 1)) {
+            const bool before = at == 0 || !word(low[at - 1]);
+            const bool after = at + v.size() == low.size() || !word(low[at + v.size()]);
+            if (before && after) return true;
+        }
+        return false;
+    };
+    std::vector<bool> drop(q.filters.size(), false);
+    size_t dropping = 0;
+    for (size_t i = 0; i < q.filters.size(); ++i) {
+        const Filter& f = q.filters[i];
+        drop[i] = idx.events_with(f.field) == 0 && std::none_of(f.values.begin(), f.values.end(), written);
+        dropping += drop[i];
+    }
+    std::vector<Filter> keep, dropped;
+    if (dropping == 0 || (dropping == q.filters.size() && !q.time)) return dropped;
+    for (size_t i = 0; i < q.filters.size(); ++i) (drop[i] ? dropped : keep).push_back(std::move(q.filters[i]));
+    q.filters = std::move(keep);
+    return dropped;
+}
+
 namespace {
 
 bool iequals(std::string_view a, std::string_view b) {

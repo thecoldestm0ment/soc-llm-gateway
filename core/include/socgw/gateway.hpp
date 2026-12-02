@@ -41,6 +41,9 @@ struct AskOptions {
     // read the time range the question writes and let it take precedence over the planner's
     // (question_time.hpp); normalized only. Off: the M3.1 behaviour, for the comparison.
     bool question_time = true;
+    // drop filters on fields no event of the log has, unless the question writes their value
+    // (drop_absent_fields). Off: the M3.2 behaviour, for the comparison.
+    bool drop_absent_fields = true;
 };
 
 struct Timings {
@@ -67,6 +70,8 @@ struct AskResult {
     std::string retry_feedback;        // what the retry told the planner (zero_result_feedback)
     bool question_time_on = false;     // AskOptions::question_time took effect (normalized)
     std::optional<TimeCorrection> question_time;  // the question's range, applied to the final query
+    bool absent_fields_on = false;                // AskOptions::drop_absent_fields
+    std::vector<Filter> absent_dropped;           // filters dropped from the final query
     QueryResult retrieved;        // retrieve: the query's events; stuff: every event
     std::vector<uint32_t> shown;   // events put in the reasoner prompt, in prompt order
     size_t context_included = 0;   // shown.size()

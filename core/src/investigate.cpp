@@ -3,6 +3,7 @@
 #include <algorithm>
 #include <map>
 
+#include "socgw/prompt.hpp"
 #include "socgw/query_exec.hpp"
 
 namespace socgw {
@@ -255,6 +256,7 @@ Investigation investigate(Llm& llm, const Index& idx, std::string_view goal, con
             inv.stop = "finish";
             break;
         }
+        s.dropped = drop_absent_fields(s.call.query, idx, inv.goal);
         const auto [it, fresh] = seen.try_emplace(call_key(s.call), k);
         if (!fresh) {
             s.repeats = it->second;
@@ -265,8 +267,17 @@ Investigation investigate(Llm& llm, const Index& idx, std::string_view goal, con
         }
         const auto t_tool = Clock::now();
         auto result = run_tool(idx, s.call, opt);
+        // nothing selected: what each condition selects on its own, from the index (as ask() does)
+        if (result.total == 0 && !s.call.query.filters.empty())
+            s.feedback = zero_result_feedback(s.call.query, check_filters(idx, s.call.query));
         s.tool_ms = ms_since(t_tool);
         std::string msg = record(inv, s, std::move(result));
+        if (!s.dropped.empty()) {
+            msg += "\nThe gateway dropped";
+            for (const auto& f : s.dropped) msg += " " + describe(Query{{f}, std::nullopt, std::nullopt, 1}) + ";";
+            msg += " no event in this log has that field.";
+        }
+        if (!s.feedback.empty()) msg += "\n" + s.feedback;
         inv.steps.push_back(std::move(s));
         result_chars += msg.size();
         messages.push_back({"user", msg + "\n" + left});
@@ -373,6 +384,13 @@ nlohmann::json to_json(const Investigation& inv) {
                          {"first_row", s.first_row},
                          {"rows", s.rows},
                          {"outside_window", s.outside_window},
+                         {"dropped", [&] {
+                              auto a = nlohmann::json::array();
+                              for (const auto& f : s.dropped)
+                                  a.push_back({{"field", f.field}, {"op", std::string(to_string(f.op))}, {"values", f.values}});
+                              return a;
+                          }()},
+                         {"feedback", s.feedback},
                          {"llm_ms", s.llm_ms},
                          {"tool_ms", s.tool_ms},
                          {"prompt_ms", s.prompt_ms},

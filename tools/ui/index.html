@@ -140,6 +140,8 @@ function render(j) {
     const dropped = qt.dropped.map(f => `${f.field} ${f.op} ${f.values.join(", ")}`).join("; ");
     h += `<div class="meta">Time range read from the question ("${esc(qt.phrase)}") and used instead: ${esc(what)}${dropped ? `; dropped ${esc(dropped)}` : ""}.</div>`;
   }
+  if (j.absent_fields_dropped && j.absent_fields_dropped.length)
+    h += `<div class="meta">Dropped, as no event in this log has the field and the question does not write the value: ${esc(j.absent_fields_dropped.map(f => `${f.field} ${f.op} ${f.values.join(", ")}`).join("; "))}.</div>`;
   if (v.bad_citations && v.bad_citations.length) h += `<div class="err">Cited events the model was not shown: ${esc(v.bad_citations.map(id => "event " + id).join(", "))}</div>`;
   if (items.length) {
     // a distance needs an anchor: the target event, or at least one valid cited event
@@ -151,7 +153,8 @@ function render(j) {
   if (j.citations && j.citations.length) {
     h += `<h2>Cited log lines</h2>` + j.citations.map(c => `<div class="meta">E#${c.ref} · line ${c.line_no + 1}</div><div class="line">${highlight(c.raw, items)}</div>`).join("");
   }
-  if (j.query) h += `<h2>${qt && qt.changed ? "Query that ran (the model's, with the question's time range)" : "Query the model wrote"}</h2><pre>${esc(JSON.stringify(j.query, null, 2))}</pre>`;
+  const fixed = (qt && qt.changed) || (j.absent_fields_dropped && j.absent_fields_dropped.length);
+  if (j.query) h += `<h2>${fixed ? "Query that ran (the model's, corrected as noted above)" : "Query the model wrote"}</h2><pre>${esc(JSON.stringify(j.query, null, 2))}</pre>`;
   h += `<h2>Time</h2>${timings(j.timings)}`;
   $("result").innerHTML = h;
   $("result").hidden = false;

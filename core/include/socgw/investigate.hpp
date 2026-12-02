@@ -52,6 +52,8 @@ struct Step {
     size_t first_row = 0; // evidence rows this step added: first_row .. first_row + rows - 1 (1-based)
     size_t rows = 0;
     bool outside_window = false;  // the call wrote its own time, reaching outside the investigation window
+    std::vector<Filter> dropped;  // filters on fields the log lacks, not written in the goal (drop_absent_fields)
+    std::string feedback;         // the call selected nothing: each condition's own count (zero_result_feedback)
     double llm_ms = 0, tool_ms = 0;
     double prompt_ms = 0, predicted_ms = 0;  // llama-server's prefill and decode times (0 if absent)
     int prompt_tokens = 0, completion_tokens = 0;

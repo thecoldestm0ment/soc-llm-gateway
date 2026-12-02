@@ -163,8 +163,10 @@ AskResult ask(Llm& llm, const Index& idx, std::string_view question, Mode mode, 
     // the range the question writes takes precedence over the planner's (normalized only)
     r.question_time_on = opt.question_time && tm == TimeMatch::normalized;
     const auto stated = r.question_time_on ? time_from_question(question) : std::nullopt;
+    r.absent_fields_on = opt.drop_absent_fields;
     auto correct = [&](Query& q) {
         if (stated) r.question_time = apply_question_time(q, *stated);
+        if (opt.drop_absent_fields) r.absent_dropped = drop_absent_fields(q, idx, question);
     };
     correct(*r.query);
 
@@ -255,6 +257,13 @@ nlohmann::json to_json(const AskResult& r, const Index& idx) {
         {"retry_feedback", r.retry_feedback},
         {"question_time_on", r.question_time_on},
         {"question_time", r.question_time ? to_json(*r.question_time) : nlohmann::json(nullptr)},
+        {"absent_fields_on", r.absent_fields_on},
+        {"absent_fields_dropped", [&] {
+             auto a = nlohmann::json::array();
+             for (const auto& f : r.absent_dropped)
+                 a.push_back({{"field", f.field}, {"op", std::string(to_string(f.op))}, {"values", f.values}});
+             return a;
+         }()},
         {"retrieved",{{"ids", r.retrieved.ids}, {"total", r.retrieved.total}}},
         {"context_included", r.context_included},
         {"reasoner_called", r.reasoner_called},
