@@ -109,7 +109,7 @@ goals nobody wrote a playbook for, with the gateway keeping it inside checked ev
 
 A verified answer: the hash is bound to the process event it came from, which is shown.
 
-![A verified answer with its source line](docs/img/ask_verified.jpg)
+![A verified answer with its source line](docs/img/ask_verified.png)
 
 <details>
 <summary>An incident report for 09:10–09:30 (full page)</summary>
