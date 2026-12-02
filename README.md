@@ -22,10 +22,6 @@ different event. Commercial SOC assistants also query first and let the model re
 
 ![Animated: a question goes to the planner LLM (a JSON-schema query), the gateway's checks and corrections, the C++ index (no events: index feedback back to the planner), the reasoner LLM (found lines only), the verifier (each IOC bound to its event), then the answer with its verdict and source line](docs/img/question_flow.svg)
 
-Times are p50 over 200 real Sysmon hash questions with Llama 3.1 8B (M3.3,
-[results, section 5](docs/m3_results.md#5-where-the-time-goes)). The example values come from
-the synthetic demo incident with Gemma 3 12B.
-
 - **The query** is grammar-constrained (llama-server JSON schema) and validated again. It uses
   an allowlist of ECS fields, eight operators (`eq`, `ne`, `in`, `not_in`, `prefix`, `contains`,
   `cidr`, `not_cidr`), a time range read as times, and a limit. It cannot write.
