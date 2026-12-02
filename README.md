@@ -197,6 +197,15 @@ time range, investigation scenarios B and C), with S8/S6 retrieve and both time 
     questions, the range was right but the query also filtered a field that the log does not
     have, with a made-up value. It used `event.action eq "Process created"` on Sysmon, and a
     Sysmon event code on sshd lines. The index feedback says so, and Llama kept the filter.
+- **Fields the log lacks (M3.3).** A filter on a field that no event of the log has always
+  selects nothing.
+  - The gateway now drops such a filter unless the question writes its value as a whole word,
+    and records the drop. A condition the question states stays, and "nothing matches" stays
+    the answer.
+  - Applied offline to the recorded M3.2 planner queries (`socgw-reverify --drop-absent`):
+    Llama 24 → 49 of 50 on the new time questions and 30 → 50 of 50 on the first set. Gemma
+    is unchanged.
+  - This is an estimate on recorded queries. The GPU run decides.
 
 **Incident report (M3 Task 5):** `POST /report {from, to, host?, user?}` and the page `/report`.
 - **Tables from the index, no LLM.**
@@ -206,7 +215,13 @@ time range, investigation scenarios B and C), with S8/S6 retrieve and both time 
   - each hash or IP must belong to an event of a row the fact cites;
   - each user, host or program name of the log that the fact names must belong to such an event;
   - a stated count must equal one cited row's count or the number of distinct events of all the cited rows (rows from different steps can hold the same events, so their counts are not added up);
-  - each number the sentence states, in digits or as a word, must be such a count, a value of a cited event (a port, an event code) or a date part of a cited row; numbers inside IPs, times, dates and paths do not count;
+  - each number the sentence states, in digits or as a word, must be one of these:
+    - such a count;
+    - a value of a cited event (a port, an event code);
+    - a date part of a cited row;
+    - since M3.3, a part of how long a cited row ran (hours, minutes, seconds).
+
+    Numbers inside IPs, times, dates, paths and CIDR ranges do not count;
   - each time of day must fall within a cited row's first and last times (an IP's port, as in `10.10.5.10:22`, is not a time).
   A fact that fails is marked unverified, with the reason. Hypotheses are shown apart and are not checked. The page exports the report as Markdown.
 - **Limits.** Other words are not checked, nor are names that do not occur in the log. A fact can call 272 connections "process starts" and pass: the number and the row are right, the kind is not. A fact that cites many rows passes more easily.
@@ -331,8 +346,16 @@ the Investigate panel on the report page, and `tools/socgw-investigate` for batc
       window's bounds).
   - **Cost:** the findings call took 19–52% of an LLM run's time. Output tokens are now
     recorded (575–1,403 per LLM run, peak prompt 1,127–2,548 tokens).
+- **After M3.2 (M3.3):**
+  - When a call selects nothing, the next message tells the planner each condition's own count
+    from the index, as `ask()` does.
+  - Filters on fields the log lacks, made up rather than written in the goal, are dropped and
+    named.
+  - Durations are checked against the cited row's span. Rechecked, Gemma's ip facts go from 1
+    to 4 of 6: the three right durations pass, the two wrong ones still fail.
+  - The loop changes need a GPU run.
 
-All tests pass: 187 C++ test cases under ASan+UBSan and 46 Python tests.
+All tests pass: 191 C++ test cases under ASan+UBSan and 46 Python tests.
 
 Fixes after an external review (M2.1):
 - **Field boundaries.** Sysmon events are indexed from their fields with explicit boundaries

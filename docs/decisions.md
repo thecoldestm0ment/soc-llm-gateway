@@ -29,6 +29,8 @@ injection, time, report and investigation. Code versions of the GPU runs: M2.2, 
 | 17 | Times written in the question take precedence over the planner's | M3 | kept (M3.2) |
 | 18 | Evaluation rules: numbers only, distinct questions, private data stays private | M0–M3 | kept |
 | 19 | A part of the story counts as focused only when a row is mostly about it | M3.2 | kept |
+| 20 | Drop filters on fields the log lacks, unless the question writes their value | M3.3 | estimated offline; GPU run pending |
+| 21 | The investigation loop tells the planner why a call found nothing | M3.3 | GPU run pending |
 
 ## 1. Look the events up first; the whole log in the prompt is only a baseline
 
@@ -200,10 +202,11 @@ injection, time, report and investigation. Code versions of the GPU runs: M2.2, 
 - **Limits.** Other words are not checked: a fact can call connections "process starts" and
   pass. M3.2: a fact called jump01 a workstation that connected to the scanner, and passed.
   Citing many rows loosens the checks.
-- **Derived numbers (M3.2).** Gemma wrote durations of rows ("3 hours and 51 minutes"). Durations
-  are neither counts nor field values, so all five were flagged: three were right and two wrong
-  (2h59m for a 3h35m span, 1h40m for 2h40m). Checking a duration against a cited row's span would
-  keep the two and pass the three. Not done: it is a choice of what the checks cover.
+- **Derived numbers (M3.2 → M3.3).** Gemma wrote durations of rows ("3 hours and 51 minutes").
+  Durations are neither counts nor field values, so all five were flagged: three were right and
+  two wrong (2h59m for a 3h35m span, 1h40m for 2h40m). Since M3.3 a number may be a part of a
+  cited row's span (hours, minutes, seconds, minutes rounded). Rechecked, the three pass and the
+  two still fail (Gemma ip: 1 → 4 of 6 facts).
 - **A range is not an address (M3.2).** "10.0.0.0/8" in a sentence was checked as the IP 10.0.0.0
   and flagged. CIDR ranges are now left out of the IOC check.
 
@@ -257,8 +260,7 @@ injection, time, report and investigation. Code versions of the GPU runs: M2.2, 
   - First set: Llama 18 → 30 of 50.
   - The bottleneck moved again. In 22 of Llama's 26 remaining misses the range was right, but
     the query also filtered a field the log does not have, with a made-up value (`event.action
-    eq "Process created"` on Sysmon). Checking a filter's field against the log is the next
-    candidate (query correction, M4).
+    eq "Process created"` on Sysmon). That is decision 20.
   - Llama's first-set result with the range not read went from 8 (M3.1) to 18 of 50 with only
     the prompt's operator list changed. Comparisons across prompt versions are therefore weak.
     The new-questions off/on pair, same code and same prompt, is the measurement.
@@ -288,3 +290,39 @@ injection, time, report and investigation. Code versions of the GPU runs: M2.2, 
 - **Demo runs are not measurements.** One run per model and goal checks that the loop works.
 - **Data.** The real-log tasks derive from GPL-3.0 data and stay in `data/private`, never
   committed. The demo incident is synthetic and public.
+
+## 20. Drop filters on fields the log lacks, unless the question writes their value
+
+- **Problem (M3.2).** With the time fixed, 22 of Llama's 26 remaining misses on the new time
+  questions filtered a field that no event of the log has, with a made-up value:
+  `event.action eq "Process created"` on Sysmon, a Sysmon event code on sshd lines. Such a filter
+  always selects nothing. The index feedback said so, and Llama kept it.
+- **Options.** (a) Stronger feedback only. (b) Drop such a filter, unless the question writes its
+  value, and record the drop.
+- **Decision.** (b), chosen by the user.
+  - A filter whose field no event has is dropped when none of its values is in the question (or
+    the investigation goal) as a whole word. The planner made it up.
+  - One whose value the question writes stays. "Nothing matches" is then the answer, as the M2.3
+    rule requires: never drop a condition the question states.
+  - Nothing is dropped if that would leave no filter and no time.
+  - The drop is recorded and shown.
+- **Estimate (offline).** Applied to the recorded M3.2 planner queries (`socgw-reverify
+  --drop-absent`):
+  - new time questions: Llama 24 → 49 of 50;
+  - first set: 30 → 50 of 50;
+  - Gemma unchanged, as it never made such a filter.
+
+  A live run can differ, because the retry then happens or not, so the GPU run decides.
+- **Risk.** With the question's range not read, dropping the planner's only time-like filter
+  (`process.start` on sshd lines) widens the result to every matching event of the log. The
+  filter could never match, so the alternative was no result at all.
+
+## 21. The investigation loop tells the planner why a call found nothing
+
+- **Problem (M3.2).** Llama filtered jump01 with an invented event code, `/usr/sbin/sshd` and a
+  message text three times. It found nothing each time and finished with no evidence. `ask()`
+  already answers an empty query with index feedback (decision 7). The loop only said "selected 0
+  events".
+- **Decision.** When a call selects nothing, the next message carries each condition's own count
+  and where an unmatched value does occur, from the index. Filters dropped by decision 20 are
+  named too. Both are recorded per step and shown in the steps table.
