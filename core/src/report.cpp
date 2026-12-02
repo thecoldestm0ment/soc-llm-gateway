@@ -6,6 +6,7 @@
 #include <map>
 #include <unordered_map>
 
+#include "socgw/ip_range.hpp"
 #include "socgw/query_exec.hpp"
 
 namespace socgw {
@@ -187,6 +188,21 @@ std::vector<TimeClaim> scan_times(std::string_view s) {
 }
 
 bool all_digits(std::string_view s) { return !s.empty() && std::all_of(s.begin(), s.end(), [](char c) { return is_digit(c); }); }
+
+// The text with every CIDR range ("10.0.0.0/8", "fd00::/8") blanked out.
+std::string without_ip_ranges(std::string s) {
+    auto ip_char = [](char c) { return std::isxdigit(static_cast<unsigned char>(c)) || c == '.' || c == ':'; };
+    for (size_t slash = s.find('/'); slash != std::string::npos; slash = s.find('/', slash + 1)) {
+        if (slash + 1 >= s.size() || !is_digit(s[slash + 1])) continue;
+        size_t start = slash;
+        while (start > 0 && ip_char(s[start - 1])) --start;
+        size_t end = slash + 1;
+        while (end < s.size() && is_digit(s[end])) ++end;
+        if (start < slash && parse_ip(std::string_view(s).substr(start, slash - start)))
+            std::fill(s.begin() + static_cast<std::ptrdiff_t>(start), s.begin() + static_cast<std::ptrdiff_t>(end), ' ');
+    }
+    return s;
+}
 
 // "sixteen", "Forty", "twenty-one" (up to ninety-nine).
 std::optional<int64_t> number_word(std::string_view w) {
@@ -499,8 +515,9 @@ Fact check_fact(const Index& idx, std::span<const EvidenceRow> rows, std::string
     }
     add("rows", !f.rows.empty() && in_table, f.rows.empty() ? "cites no row" : "cites a row that is not in the table");
 
-    // every hash and IP in the text is bound to an event of a cited row
-    const Result v = verify_cited(idx, used, shown, f.text);
+    // every hash and IP in the text is bound to an event of a cited row; a range ("10.0.0.0/8")
+    // names no address (M3.2: a fact quoted the query's not_cidr range)
+    const Result v = verify_cited(idx, used, shown, without_ip_ranges(f.text));
     std::string bad;
     for (const auto& item : v.items) {
         if (item.verdict == ItemVerdict::verified) continue;

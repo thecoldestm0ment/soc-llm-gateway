@@ -261,6 +261,10 @@ TEST_CASE("report_ip_port_is_not_a_time") {
     REQUIRE(r.timeline.size() == 1);
     CHECK(check_fact(idx, r.timeline, "powershell.exe connected to 10.10.5.10:22.", {1}, std::nullopt).ok);
     CHECK_FALSE(check_fact(idx, r.timeline, "powershell.exe connected at 10:22.", {1}, std::nullopt).ok);
+    // M3.2: a range names no address ("10.0.0.0 occurs nowhere in the log" was a false flag)
+    CHECK(check_fact(idx, r.timeline, "powershell.exe reached 10.10.5.10, inside 10.0.0.0/8 and not fd00::/8.", {1},
+                     std::nullopt).ok);
+    CHECK_FALSE(check_fact(idx, r.timeline, "powershell.exe reached 10.0.0.9.", {1}, std::nullopt).ok);  // an address still counts
 }
 
 TEST_CASE("report_time_claim_checked_against_cited_event") {

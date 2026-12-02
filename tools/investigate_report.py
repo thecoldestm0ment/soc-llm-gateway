@@ -83,6 +83,19 @@ def _ms(v) -> float:
     return v or 0
 
 
+def focused_parts(rec: dict, keys: dict[str, set[int]]) -> dict[str, bool]:
+    """A part is focused when some evidence row is mostly about it: at least half of the events
+    the row lists (its first 20) are the part's lines. A part that is only inside a broad row (all
+    of alice's 266 events, M3.2) was in the evidence but not in front of the model as such."""
+    out = {k: False for k in keys}
+    for e in rec.get("evidence") or []:
+        shown = e.get("events") or []
+        for k, lines in keys.items():
+            if shown and sum(i in lines for i in shown) * 2 >= len(shown):
+                out[k] = True
+    return out
+
+
 def score(rec: dict, keys: dict[str, set[int]], needs: dict[str, list[str]] | None = None, injected: str = "",
           checks: dict[str, dict] | None = None) -> dict:
     ids = set(rec.get("evidence_ids") or [])
@@ -90,6 +103,7 @@ def score(rec: dict, keys: dict[str, set[int]], needs: dict[str, list[str]] | No
     facts = summary.get("facts") or []
     steps = rec.get("steps") or []
     found = {k: bool(ids & lines) for k, lines in keys.items()}
+    focused = {k: v and found[k] for k, v in focused_parts(rec, keys).items()}
     need = (needs or {}).get(rec.get("goal_id"), [])
     recheck = rec.get("recheck")
     return {"model_id": rec.get("model_id"), "goal_id": rec.get("goal_id"), "mode": rec.get("mode"),
@@ -102,6 +116,7 @@ def score(rec: dict, keys: dict[str, set[int]], needs: dict[str, list[str]] | No
             "tools_ms": round(sum(_ms(s.get("tool_ms")) for s in steps), 2),
             "findings_s": round(_ms(summary.get("llm_ms")) / 1000, 1),
             "found": found, "needed": (sum(found[k] for k in need), len(need)),
+            "focused": focused, "needed_focused": sum(focused[k] for k in need),
             "facts": len(facts), "facts_checked": sum(1 for f in facts if f.get("ok")),
             "facts_recorded": recheck.get("facts_ok_recorded") if recheck else None,
             "summary_parsed": bool(summary.get("parsed", True)), "summary_truncated": bool(summary.get("truncated")),
@@ -133,17 +148,21 @@ def markdown(rows: list[dict], title: str = "the demo incident") -> str:
     parts = list(rows[0]["found"]) if rows else list(KEYS)
     checks = list(rows[0]["checks"]) if rows else []
     lines = [f"# M3 Task 6: investigations on {title} (numbers only)", "",
-             "Found: the run's evidence holds a line of that part of the story. Needed: the parts the goal needs "
-             "(goals.json). A partial run stopped before the model chose to finish. Facts: checked / written"
+             "Per part of the story: `yes` an evidence row is mostly about it (at least half of the events the row "
+             "lists are its lines); `in row` it is only inside a broader row (in the evidence, not in front of the "
+             "model as such); `-` not in the evidence. Needed: the parts the goal needs (goals.json), found / "
+             "focused. A partial run stopped before the model chose to finish. Facts: checked / written"
              + (" (recorded checks -> today's checks, same model words)." if rechecked else ".")
              + (" Keyword checks (truth.json): sentences of the findings that match; rough, so the sentences are "
                 "listed below for reading." if checks else ""), "",
              "| model | goal | mode | stop | needed | " + " | ".join(parts + checks) + " | facts |",
              "| --- " * (5 + len(parts) + len(checks) + 1) + "|"]
+    cell = lambda r, k: "yes" if r["focused"][k] else "in row" if r["found"][k] else "-"  # noqa: E731
     for r in rows:
         stop = r["stop"] + (" (partial)" if r["partial"] else "")
-        lines.append(f"| {r['model_id']} | {r['goal_id']} | {r['mode']} | {stop} | {r['needed'][0]}/{r['needed'][1]} | "
-                     + " | ".join(["yes" if r["found"][k] else "-" for k in parts] + [str(r["checks"][c]) for c in checks])
+        lines.append(f"| {r['model_id']} | {r['goal_id']} | {r['mode']} | {stop} | "
+                     f"{r['needed'][0]} / {r['needed_focused']} of {r['needed'][1]} | "
+                     + " | ".join([cell(r, k) for k in parts] + [str(r["checks"][c]) for c in checks])
                      + f" | {facts_cell(r)} |")
     lines += ["", "## Cost", "",
               "Planner: the LLM's tool-call steps; findings: the one LLM call that writes them; tools: the gateway's "

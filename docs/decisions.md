@@ -25,9 +25,10 @@ injection, time, report and investigation. Code versions of the GPU runs: M2.2, 
 | 13 | A gateway-controlled tool loop for multi-step investigation | M3 | proof of concept |
 | 14 | Findings split into facts, hypotheses and open questions; facts checked | M3 | kept |
 | 15 | Report why an investigation stopped, apart from what it found | M3 | kept |
-| 16 | Negation and CIDR as query operators | M3 | implemented; GPU run pending |
-| 17 | Times written in the question take precedence over the planner's | M3 | implemented; GPU run pending |
+| 16 | Negation and CIDR as query operators | M3 | kept (M3.2) |
+| 17 | Times written in the question take precedence over the planner's | M3 | kept (M3.2) |
 | 18 | Evaluation rules: numbers only, distinct questions, private data stays private | M0–M3 | kept |
+| 19 | A part of the story counts as focused only when a row is mostly about it | M3.2 | kept |
 
 ## 1. Look the events up first; the whole log in the prompt is only a baseline
 
@@ -197,7 +198,14 @@ injection, time, report and investigation. Code versions of the GPU runs: M2.2, 
 - **Evidence.** Rechecking the recorded M3.1 runs without the LLM (`socgw-investigate
   --recheck`): 34 of 36 facts passed before, 35 of 36 after. No fact that passed now fails.
 - **Limits.** Other words are not checked: a fact can call connections "process starts" and
-  pass. Citing many rows loosens the checks.
+  pass. M3.2: a fact called jump01 a workstation that connected to the scanner, and passed.
+  Citing many rows loosens the checks.
+- **Derived numbers (M3.2).** Gemma wrote durations of rows ("3 hours and 51 minutes"). Durations
+  are neither counts nor field values, so all five were flagged: three were right and two wrong
+  (2h59m for a 3h35m span, 1h40m for 2h40m). Checking a duration against a cited row's span would
+  keep the two and pass the three. Not done: it is a choice of what the checks cover.
+- **A range is not an address (M3.2).** "10.0.0.0/8" in a sentence was checked as the IP 10.0.0.0
+  and flagged. CIDR ranges are now left out of the IOC check.
 
 ## 15. Report why an investigation stopped, apart from what it found
 
@@ -207,7 +215,7 @@ injection, time, report and investigation. Code versions of the GPU runs: M2.2, 
   the investigation window is run and marked.
 - **Evidence.** Four of six LLM runs in M3.1 hit the 4-step limit.
 
-## 16. Negation and CIDR as query operators (implemented; GPU run pending)
+## 16. Negation and CIDR as query operators
 
 - **Problem.** "Did a workstation connect outside 10.0.0.0/8?" could not be written. Llama filtered
   `prefix 10.0.0.0` and found nothing in four steps.
@@ -218,8 +226,15 @@ injection, time, report and investigation. Code versions of the GPU runs: M2.2, 
 - **Semantics.** `cidr` is true when a value is a valid IP inside a listed range. `not_cidr` is
   true when the field's values are valid IPs outside every listed range. A missing field or an
   invalid IP makes both false. `ne` and `not_in` are false when the field is missing.
+- **Evidence (M3.2).** Both models used `not_cidr` on the egress goal.
+  - Gemma counted the 17 connections outside 10/8 and reached the C2 address.
+  - Llama put it on `source.ip` and reached the internet scanner instead.
+  - The operator made the question writable. Choosing the right field is still the planner's
+    job.
+  - The S8 retrieve set stayed at 800/800 with the longer prompt. Llama's S6 moved from 21 and
+    24 of 25 to 22 and 20, by the M2 mistake (user names in `process.name`).
 
-## 17. Times written in the question take precedence over the planner's (implemented; GPU run pending)
+## 17. Times written in the question take precedence over the planner's
 
 - **Problem.** Decision 11.
 - **Options.** (a) Fill `time` only when the planner wrote none. (b) Use the range the question
@@ -237,6 +252,31 @@ injection, time, report and investigation. Code versions of the GPU runs: M2.2, 
 - **Checked offline.** The ranges of all 100 first-set questions and of all 100 new ones are read
   as written. None is read from the 1,600 bench questions, which state no range. The planner's
   prompt is unchanged, so off and on differ only in this step.
+- **Evidence (M3.2).**
+  - New questions: Llama 9 → 24 of 50, Gemma 50 of 50 both ways.
+  - First set: Llama 18 → 30 of 50.
+  - The bottleneck moved again. In 22 of Llama's 26 remaining misses the range was right, but
+    the query also filtered a field the log does not have, with a made-up value (`event.action
+    eq "Process created"` on Sysmon). Checking a filter's field against the log is the next
+    candidate (query correction, M4).
+  - Llama's first-set result with the range not read went from 8 (M3.1) to 18 of 50 with only
+    the prompt's operator list changed. Comparisons across prompt versions are therefore weak.
+    The new-questions off/on pair, same code and same prompt, is the measurement.
+
+## 19. A part of the story counts as focused only when a row is mostly about it
+
+- **Problem (M3.2).** "Found" meant that some evidence row held one of the part's lines. Gemma
+  grouped all of alice's 266 events into one row. That made the tool, PowerShell and the phishing
+  document "found", although the model only ever saw "user.name = CORP\alice, 266 events".
+- **Decision.** Report two numbers.
+  - Found: the line is in the evidence.
+  - Focused: some row is mostly about the part, meaning at least half of the events the row
+    lists are its lines.
+
+  The needed parts are written as found / focused.
+- **Effect.** M3.2: Gemma ip 3 / 3 of 3, and three more parts were only "in row". Llama auth went
+  from 2 found to 0 focused. The playbook's C2 beacon was only inside the workstation's
+  connection group.
 
 ## 18. Evaluation rules: numbers only, distinct questions, private data stays private
 

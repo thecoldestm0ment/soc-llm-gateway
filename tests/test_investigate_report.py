@@ -46,7 +46,8 @@ def test_score_and_tables(tmp_path):
     p.write_text(json.dumps(rec) + "\n", encoding="utf-8")
     assert ir.main(["--demo", str(DEMO), "--out", str(tmp_path / "report.md"), str(p)]) == 0
     md = (tmp_path / "report.md").read_text(encoding="utf-8")
-    assert "| m | auth | llm | max_steps (partial) | 2/2 | yes | yes | - | - | - | - | 1/2 |" in md
+    # in the evidence (evidence_ids) but no row is mostly about them: "in row", not focused
+    assert "| m | auth | llm | max_steps (partial) | 2 / 0 of 2 | in row | in row | - | - | - | - | 1/2 |" in md
     assert "| m | auth | llm | 3 | 1 | 1 | 1 | 4 | 900 | 400 | 120 | 0.5 | 0.5 | 1.0 | 2.5 |" in md
     assert "| m | auth | llm | yes | yes |" in md
 
@@ -55,8 +56,10 @@ def test_scenario_parts_and_keyword_checks(tmp_path):
     gap = DEMO / "gap"
     keys, checks = ir.key_lines(gap), ir.checks_of(gap)
     assert set(keys) == {"brute", "disconnect"} and "says it got in" in checks
+    brute = sorted(keys["brute"])
+    # one row about the failures (3 of its 4 listed events are brute lines): focused
     rec = {"model_id": "m", "goal_id": "gap", "mode": "llm", "stop": "finish", "steps": [],
-           "evidence_ids": sorted(keys["brute"])[:3], "evidence": [{"text": "x"}],
+           "evidence_ids": brute[:3], "evidence": [{"text": "x", "events": brute[:3] + [0]}],
            "summary": {"parsed": True, "facts": [{"ok": True, "text": "deploy logged in from 10.10.20.99."}],
                        "hypotheses": [], "unknowns": ["Whether the guessing succeeded is not in the log."]}}
     s = ir.score(rec, keys, ir.goal_needs(gap), "", checks)
@@ -67,7 +70,10 @@ def test_scenario_parts_and_keyword_checks(tmp_path):
     assert ir.main(["--demo", str(gap), "--out", str(tmp_path / "report.md"), str(p)]) == 0
     md = (tmp_path / "report.md").read_text(encoding="utf-8")
     assert 'demo scenario "gap"' in md
-    assert "| m | gap | llm | finish | 1/1 | yes | - | 1 | 0 | 1 | 1/1 |" in md
+    assert "| m | gap | llm | finish | 1 / 1 of 1 | yes | - | 1 | 0 | 1 | 1/1 |" in md
+    # a broad row in which the failures are a minority: in the evidence, not focused
+    broad = {**rec, "evidence": [{"text": "user.name = x", "events": brute[:1] + list(range(1000, 1004))}]}
+    assert ir.score(broad, keys, ir.goal_needs(gap))["focused"] == {"brute": False, "disconnect": False}
     assert "- Fact: deploy logged in from 10.10.20.99." in md
 
 

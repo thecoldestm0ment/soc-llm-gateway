@@ -32,9 +32,9 @@ that hit the token limit, is `malformed`: nothing in it is verified.
 
 | | retrieve (this gateway) | whole log in the prompt |
 | --- | --- | --- |
-| Sysmon hash lookup (S8), Llama 3.1 8B and Gemma 3 12B, f16 or 4-bit KV | **200/200 at every length**, 2K–129K (M2.2); M3 run 792/800, the 8 misses one question; **800/800** in the M3.1 re-run after the fix | 57.5–79.5% overall; 36–48% at 96K–129K |
+| Sysmon hash lookup (S8), Llama 3.1 8B and Gemma 3 12B, f16 or 4-bit KV | **200/200 at every length**, 2K–129K (M2.2); M3 run 792/800, the 8 misses one question; **800/800** in the M3.1 and M3.2 runs after the fix | 57.5–79.5% overall; 36–48% at 96K–129K |
 | OpenSSH login IP (S6), Gemma 3 12B | **200/200** | 67.5–89.5% |
-| OpenSSH login IP (S6), Llama 3.1 8B | **84–96%** over the M3 and M3.1 runs: 21–24 of the 25 questions (44–60% in M2.2, before the index-built retry) | 61–98.5% |
+| OpenSSH login IP (S6), Llama 3.1 8B | **80–96%** over the M3.0–M3.2 runs: 20–24 of the 25 questions (44–60% in M2.2, before the index-built retry) | 61–98.5% |
 | Latency p50 at 96K+ | 1.9 s (Llama), 4.0 s (Gemma) | 68 s, 164 s |
 | Wrong answers marked `verified` | 0 | 16–20 per model (cited mode) |
 | Right S8 answers whose citation failed the check | **0/800** (M3; 17/800 in M2.2) | |
@@ -84,6 +84,14 @@ fixes below. The injection set was not re-run: its numbers are from `e977a3e`.
 - **Llama S6:** 84% f16 (92% in M3) and 96% q4_0 (84% in M3), that is 21 and 24 of 25
   questions. Removing `@timestamp` changed the field list in the planner prompt. Answers moved
   both ways, by two and three questions.
+
+**M3.2 run (2026-12-02, code `dbe1cf0`):** the three additions below (operators, the question's
+time range, investigation scenarios B and C), with S8/S6 retrieve and both time sets.
+- **S8:** 800/800 again. Gemma S6 200/200 again.
+- **Llama S6:** 88% f16 and 80% q4_0, that is 22 and 20 of 25. The planner prompt now lists
+  eight operators and one more example. Llama's misses are the M2 ones: a user name in
+  `process.name`, often respelled (`svc-audit` → `svcaudit.exe`), so the index feedback finds
+  it nowhere. Across the M3 prompts, Llama's S6 moves between 20 and 24 of 25.
 
 **M2.3 (M3 Task 1):**
 - **Retry feedback from the index.** After a query that finds nothing, the planner is told how
@@ -171,9 +179,24 @@ fixes below. The injection set was not re-run: its numbers are from `e977a3e`.
   - So Llama's share fell on S6, from 45% to 5%, and rose on S8, from 13% to 23%. It wrote a
     `time` range for 24 of 50 queries (4 before), but 15 of those also filtered
     `process.start`.
-  - Taking one wrong path away from a weak planner sent it down the next one. This is not
-    fixed in M3. Moving the times out of the question in code, so the planner does not write
-    them, is an M4 candidate.
+  - Taking one wrong path away from a weak planner sent it down the next one.
+- **The question's own range (M3.2).** When a question writes "between T1 and T2", "from T1
+  to T2" or "on DATE", the gateway reads that range itself (any form it reads as a time) and
+  puts it into `time`. It replaces a different planner range and drops `eq`/`in` filters on a
+  time field whose values lie inside it. The change is recorded and shown. A question with one
+  instant (a process start) is left to the planner, and the planner's prompt is unchanged.
+  - Checked offline: all 100 first-set questions and all 100 new ones are read as written, and
+    no range is read from the 1,600 bench questions.
+  - **New questions** (`--exclude`: 50 per model, no document or range of the first set):
+    Llama 9 → 24 of 50 with the range read from the question (S6 4 → 11 of 20, S8 5 → 13 of 30).
+    Gemma 50 of 50 both ways.
+  - **First set, as a regression check:** Llama 18 → 30 of 50, Gemma 50 of 50 both ways. With
+    the range not read, Llama's 18 of 50 compares with 8 in M3.1. Only the planner prompt's
+    operator list changed in between, so Llama's time results swing with wording as well.
+  - **What still fails is not the time.** In 22 of Llama's 26 remaining misses on the new
+    questions, the range was right but the query also filtered a field that the log does not
+    have, with a made-up value. It used `event.action eq "Process created"` on Sysmon, and a
+    Sysmon event code on sshd lines. The index feedback says so, and Llama kept the filter.
 
 **Incident report (M3 Task 5):** `POST /report {from, to, host?, user?}` and the page `/report`.
 - **Tables from the index, no LLM.**
@@ -264,8 +287,52 @@ the Investigate panel on the report page, and `tools/socgw-investigate` for batc
     once, in an open question. No run reported "no incident". The three whose findings were
     used reported the brute force; Gemma's ip findings were cut at the token limit.
   - One demo run per model and goal checks the loop. It is not a measurement.
+- **Query operators (M3.2):** `eq`, `ne`, `in`, `not_in`, `prefix`, `contains`, `cidr`,
+  `not_cidr`.
+  - `cidr` holds when a value is a valid IP inside a listed range. `not_cidr` holds when the
+    field's values are valid IPs outside all of them.
+  - A missing field or a non-IP value matches neither, and `ne` / `not_in` need the field.
+  - IPv4 and IPv6 are supported.
+- **Two more demo mornings (M3.2), with no playbook:**
+  - `unrelated` (B): the scanner fails on jump01, and an IT agent runs an encoded PowerShell
+    inventory script on another workstation. Two odd things, not one incident.
+  - `gap` (C): an address no workstation log covers guesses passwords on jump01. Then jump01's
+    log is empty for 20 minutes, and later only a disconnect from that address shows. Whether
+    it got in, and from where, cannot be settled.
+  - `truth.json` lists each part's lines and keyword checks on the findings. Those checks are
+    rough, so the report lists the sentences for reading.
+- **Found vs focused.** A part counts as focused when an evidence row is mostly about it: at
+  least half of the events the row lists are the part's lines. A part that is only inside a
+  broad row was in the evidence but was not in front of the model as such. For example, all of
+  alice's 266 events were grouped as one row.
+- **GPU runs (M3.2, code `dbe1cf0`, one run per model and goal).** Needed parts are written as
+  found / focused.
+  - **egress:** both models used `not_cidr`. Gemma counted the 17 connections outside 10/8 and
+    reached the C2 address (1/1 of 2). It then guessed `8.8.8.8` and `192.0.2.1` instead of
+    asking which program connected. Llama put `not_cidr` on `source.ip` and reached the
+    scanner (0 of 2). It wrote checked facts that call jump01 "a workstation that connected to
+    203.0.113.45". The checks hold the values, not the direction.
+  - **ip:** Gemma 3/3, and the tool, PowerShell and the document were only inside alice's
+    broad row. Llama 3/3.
+  - **auth:** Gemma 2/2. Llama 2 found, 0 focused: it grouped all of jump01 and counted.
+  - **unrelated (B):** neither model looked beyond jump01 (scan 1/1, script 0). Neither linked
+    the two. Both hypothesized, unchecked, that the admin's normal logins from 10.10.5.20
+    might be an attack.
+  - **gap (C):** Gemma found the failures and the disconnect. It claimed no success, but did
+    not say that the log cannot settle it, and never mentioned the gap. Llama filtered an
+    invented event code and `/usr/sbin/sshd` three times, found nothing, and finished.
+  - **Facts:** 50 of 57 passed. The 7 flags:
+    - Gemma wrote durations of rows: 3 right ("3 hours and 51 minutes") and 2 wrong ("2 hours
+      and 59 minutes" for 3h35m, "1 hour and 40 minutes" for 2h40m). Durations are not counts,
+      so all 5 were flagged.
+    - The playbook summary wrote 263 events where its rows hold 264.
+    - One fact quoted the investigation window's bounds.
+    - A CIDR range read as an IP was a false flag, fixed since (it also failed on the
+      window's bounds).
+  - **Cost:** the findings call took 19–52% of an LLM run's time. Output tokens are now
+    recorded (575–1,403 per LLM run, peak prompt 1,127–2,548 tokens).
 
-All tests pass: 178 C++ test cases under ASan+UBSan and 41 Python tests.
+All tests pass: 187 C++ test cases under ASan+UBSan and 46 Python tests.
 
 Fixes after an external review (M2.1):
 - **Field boundaries.** Sysmon events are indexed from their fields with explicit boundaries
