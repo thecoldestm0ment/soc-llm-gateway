@@ -114,6 +114,35 @@ flowchart LR
 The LLM is not meant to beat a playbook on a scenario someone wrote one for. Its use is the
 goals nobody wrote a playbook for, with the gateway keeping it inside checked evidence.
 
+## On screen (the synthetic demo incident, Gemma 3 12B)
+
+A verified answer: the hash is bound to the process event it came from, which is shown.
+
+![A verified answer with its source line](docs/img/ask_verified.jpg)
+
+<details>
+<summary>An incident report for 09:10–09:30 (full page)</summary>
+
+- Six facts, all checked against the rows they cite.
+- Hypotheses and open questions shown apart.
+- The grouped timeline and the IOC table, both built from the index.
+
+![Incident report, full page](docs/img/report_findings.png)
+
+</details>
+
+<details>
+<summary>An investigation from a bare IP (full page)</summary>
+
+- The step limit ended it, so it is marked partial.
+- Two facts gave the wrong duration for their rows (2h59m for 3h35m, 1h40m for 2h40m) and are
+  flagged with the reason.
+- The evidence table lists every row the steps returned.
+
+![Investigation, full page](docs/img/investigate_ip.png)
+
+</details>
+
 ## Limits
 
 - Structured, templated questions; one synthetic incident with two variants for investigations.

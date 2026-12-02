@@ -211,4 +211,9 @@ at most 1.5 ms, and the one findings call 3.3–14.7 s, that is 25–52% of a ru
   order, or hypotheses. Citing many rows loosens them.
 - **Llama 8B's planner** is sensitive to prompt wording (S6 moves by up to four questions
   between prompts) and keeps a few wrong habits: user names in `process.name`, made-up fields.
+- **A program asked by file name.** Asked "What is the SHA256 hash of updsvc.exe?" on the demo
+  log, Gemma 12B filtered `process.name eq "updsvc.exe"` and found nothing, even after the retry.
+  `process.executable` holds the full path, and the index feedback names only fields whose
+  *whole* value matches. With the full path in the question, the answer was verified. Found
+  while taking the screenshots.
 - The injection set ran once, on `e977a3e`.
