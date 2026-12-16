@@ -8,13 +8,14 @@
 #
 # Run from the repository root. Env: LLAMA_SERVER (default ~/llama.cpp/build/bin/llama-server),
 # CTX (default 32768), OUT (default data/private/investigate), MAX_STEPS (default 4),
-# PLANNER_HELP (default all; none is the M3 loop, or a list: overview,drop_values,count_tops,hints),
+# PLANNER_HELP (default all; none is the M3 loop, or a list: overview,drop_values,count_tops,hints,
+# file_names),
 # DEMOS (default "data/demo data/demo/unrelated data/demo/gap": each folder's incident.jsonl and
 # goals.json; results_<id>.jsonl for data/demo, results_<id>_<folder>.jsonl for the others).
 set -uo pipefail
 
 if [ $# -lt 4 ]; then
-  sed -n '2,13p' "$0"
+  sed -n '2,14p' "$0"
   exit 2
 fi
 model=$1 id=$2 gpus=$3 port=$4

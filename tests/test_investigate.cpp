@@ -462,6 +462,8 @@ TEST_CASE("planner_help_is_chosen_by_name") {
     CHECK_FALSE(two->drop_values);
     CHECK_FALSE(two->hints);
     CHECK(parse_planner_help("all")->hints);
+    CHECK(parse_planner_help("all")->file_names);
+    CHECK_FALSE(two->file_names);
     CHECK_FALSE(parse_planner_help("none")->overview);
     CHECK_FALSE(parse_planner_help("overveiw"));  // a typo is refused, not ignored
     CHECK_FALSE(parse_planner_help(""));
@@ -518,7 +520,7 @@ TEST_CASE("without_help_the_planner_is_told_what_m3_told_it") {
     const auto& m = llm.requests.at(0).messages;
     CHECK(m[1].content == "Goal: goal\nInvestigation window: 2026-11-20 08:00 to 2026-11-20 12:00.\nCall the first tool.");
     CHECK(m[0].content.find("- count: how many events the filters select.\n") != std::string::npos);
-    CHECK(to_json(inv)["help"] == json{{"overview", false}, {"drop_values", false}, {"count_tops", false}, {"hints", false}});
+    CHECK(to_json(inv)["help"] == json{{"overview", false}, {"drop_values", false}, {"count_tops", false}, {"hints", false}, {"file_names", false}});
     // the playbook asks no planner, so it has no help either
     fx::FakeLlm none;
     const auto p = run_playbook(none, demo(), "goal", "auth", auth_playbook(), [] { auto x = morning_opts(); x.summarize = false; return x; }());
@@ -576,8 +578,8 @@ TEST_CASE("a_dropped_condition_is_reported_and_the_findings_model_is_told") {
 }
 
 TEST_CASE("no_match_is_not_called_absent_when_the_log_holds_the_value_elsewhere") {
-    // updsvc.exe did run: the field holds its full path
-    const auto r = run_calls({call("search", json::array({eq("process.executable", "updsvc.exe")}))});
+    // updsvc.exe did run: the field holds its full path, and without the help a name is no path
+    const auto r = run_calls({call("search", json::array({eq("process.executable", "updsvc.exe")}))}, "", "none");
     REQUIRE(r.inv.not_found.size() == 1);
     CHECK_FALSE(r.inv.not_found[0].sure);
     CHECK(holds(r.inv.not_found[0].text, "No event matches process.executable eq updsvc.exe"));
@@ -671,4 +673,70 @@ TEST_CASE("an_empty_value_is_not_called_absent") {
     REQUIRE(r.inv.not_found.size() == 1);
     CHECK_FALSE(r.inv.not_found[0].sure);
     CHECK(r.inv.not_found[0].text == "process.executable was searched for an empty value, which finds nothing.");
+}
+
+// --- M4: a program asked for by its file name (PlannerHelp::file_names) ---
+
+TEST_CASE("a_program_is_found_by_its_file_name") {
+    // M4 runs: the results name programs without their folder, and "eq clipshelf.exe" then found nothing
+    const std::string by_name = call("count", json::array({eq("process.executable", "updsvc.exe")}));
+    const auto r = one_call(by_name);
+    const auto& s = r.inv.steps[0];
+    CHECK(s.total > 0);
+    REQUIRE(s.file_names.size() == 1);
+    CHECK(s.file_names[0].values.at(0) == "updsvc.exe");
+    CHECK(s.call.query.filters.at(0).values.at(0) == R"(C:\Users\alice\AppData\Local\Temp\updsvc.exe)");
+    CHECK(r.told.find("read process.executable eq updsvc.exe as a file name") != std::string::npos);
+    CHECK(r.inv.not_found.empty());
+    const auto j = to_json(r.inv);
+    CHECK(j["steps"][0]["file_names"][0] == json{{"field", "process.executable"}, {"op", "eq"}, {"values", {"updsvc.exe"}}});
+    CHECK(j["help"]["file_names"] == true);
+    CHECK(recheck(demo(), j).evidence_matches);
+
+    PlannerHelp off;
+    off.file_names = false;
+    const auto before = one_call(by_name, "goal", off);
+    CHECK(before.inv.steps[0].total == 0);
+    CHECK(before.inv.steps[0].file_names.empty());
+}
+
+TEST_CASE("a_program_in_process_name_is_not_dropped_as_a_missing_field") {
+    size_t from_fields = 0;
+    // only Sysmon events: no event has process.name
+    std::vector<Event> sysmon;
+    for (const auto& e : read_log(kDir + "incident.jsonl", from_fields))
+        if (std::any_of(e.fields.begin(), e.fields.end(), [](const auto& f) { return f.first == "process.executable"; })) {
+            sysmon.push_back(e);
+            sysmon.back().id = static_cast<uint32_t>(sysmon.size() - 1);
+        }
+    const auto idx = Index::build(std::move(sysmon));
+    REQUIRE(idx.events_with("process.name") == 0);
+    fx::FakeLlm llm({call("count", {eq("host.name", "WS-FIN-07"), eq("process.name", "updsvc.exe")}), kFinish});
+    auto o = morning_opts();
+    o.summarize = false;
+    const auto inv = investigate(llm, idx, "goal", o);
+    CHECK(inv.steps[0].dropped.empty());
+    CHECK(inv.steps[0].call.query.filters.at(1).field == "process.executable");
+    CHECK(inv.steps[0].total > 0);
+}
+
+TEST_CASE("the_same_program_by_name_and_by_path_is_one_call") {
+    fx::FakeLlm llm({call("count", json::array({eq("process.executable", R"(C:\Users\alice\AppData\Local\Temp\updsvc.exe)")})),
+                     call("count", json::array({eq("process.name", "updsvc.exe")})), kFinish});
+    auto o = morning_opts();
+    o.summarize = false;
+    const auto inv = investigate(llm, demo(), "goal", o);
+    CHECK(inv.steps[1].repeats == 1);
+    const auto& told = llm.requests.at(2).messages.back().content;
+    CHECK(told.find("already made that call") != std::string::npos);
+    CHECK(told.find("as a file name") != std::string::npos);  // or the planner cannot tell why
+}
+
+TEST_CASE("a_value_written_many_times_is_reported_once") {
+    // M4: Llama filled an "in" with the same program over and over
+    const auto r = run_calls({call("count", json::array({in("destination.port", {"3389", "3389", "5900", "3389"})}))});
+    REQUIRE(r.inv.not_found.size() == 1);
+    CHECK(r.inv.not_found[0].text == "\"3389\", \"5900\" are nowhere in this log (searched as destination.port in).");
+    const auto one = run_calls({call("count", json::array({in("destination.port", {"3389", "3389"})}))});
+    CHECK(one.inv.not_found.at(0).text == "\"3389\" is nowhere in this log (searched as destination.port in).");
 }

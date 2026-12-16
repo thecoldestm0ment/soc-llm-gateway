@@ -5,6 +5,7 @@
 #include <iterator>
 #include <optional>
 #include <string>
+#include <utility>
 
 #include "socgw/ip_range.hpp"
 
@@ -261,6 +262,50 @@ std::vector<Filter> drop_absent_values(Query& q, const Index& idx, std::string_v
                        std::none_of(f.values.begin(), f.values.end(), [&](const auto& v) { return value_in_log(idx, f, v); }));
     if (std::find(drop.begin(), drop.end(), false) == drop.end()) return {};
     return take_filters(q, drop);
+}
+
+std::vector<Filter> read_file_names(Query& q, const Index& idx) {
+    // the distinct values of `field` whose last part is `name`
+    auto paths = [&](std::string_view field, std::string_view name) {
+        std::vector<std::string> out;
+        if (name.empty() || name.find_first_of("\\/") != std::string_view::npos) return out;
+        for (const Event& e : idx.events())
+            for (const auto& [f, path] : e.fields) {
+                if (f != field) continue;
+                const auto at = path.find_last_of("\\/");
+                const auto last = std::string_view(path).substr(at == std::string::npos ? 0 : at + 1);
+                if (iequals(last, name) && std::find(out.begin(), out.end(), path) == out.end()) out.push_back(path);
+            }
+        return out;
+    };
+    std::vector<Filter> as_written;
+    for (Filter& f : q.filters) {
+        const bool positive = f.op == Op::eq || f.op == Op::in;
+        if (!positive && f.op != Op::ne && f.op != Op::not_in) continue;
+        Filter read = f;
+        if (f.field == "process.name") {
+            if (!positive || !indexed(idx, f).empty()) continue;
+            read.field = "process.executable";
+        } else if (f.field != "process.executable" && f.field != "process.parent.executable" && f.field != "file.path" &&
+                   f.field != "dll.path") {
+            continue;
+        }
+        bool found = false;
+        read.values.clear();
+        auto add = [&](const std::string& v) {
+            if (std::find(read.values.begin(), read.values.end(), v) == read.values.end()) read.values.push_back(v);
+        };
+        for (const auto& v : f.values) {
+            const auto ps = paths(read.field, v);
+            found = found || std::any_of(ps.begin(), ps.end(), [&](const auto& p) { return p != v; });
+            if (ps.empty()) add(v);
+            for (const auto& p : ps) add(p);
+        }
+        if (!found || read.values.size() > kMaxValues) continue;
+        if (read.values.size() > 1) read.op = positive ? Op::in : Op::not_in;
+        as_written.push_back(std::exchange(f, std::move(read)));
+    }
+    return as_written;
 }
 
 QueryCheck check_filters(const Index& idx, const Query& q) {

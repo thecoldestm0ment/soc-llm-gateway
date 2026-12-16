@@ -226,6 +226,10 @@ void read_many_as_in(nlohmann::json& call) {
 // What the gateway took out of the call, for the planner.
 std::string dropped_note(const Step& s) {
     std::string msg;
+    for (const auto& f : s.file_names)
+        msg += "\nThe gateway read " + describe(Query{{f}, std::nullopt, std::nullopt, 1}) +
+               (f.values.size() == 1 ? " as a file name: it stands for every path in this log that ends in it."
+                                     : " as file names: each stands for every path in this log that ends in it.");
     auto note = [&](const std::vector<Filter>& filters, const char* why) {
         if (filters.empty()) return;
         msg += "\nThe gateway dropped";
@@ -249,7 +253,8 @@ const std::vector<std::pair<const char*, bool PlannerHelp::*>> kHelpParts = {
     {"overview", &PlannerHelp::overview},
     {"drop_values", &PlannerHelp::drop_values},
     {"count_tops", &PlannerHelp::count_tops},
-    {"hints", &PlannerHelp::hints}};
+    {"hints", &PlannerHelp::hints},
+    {"file_names", &PlannerHelp::file_names}};
 
 PlannerHelp no_help() {
     PlannerHelp h;
@@ -331,7 +336,8 @@ void collect_not_found(Investigation& inv, const Index& idx) {
             const bool word = f.op == Op::eq || f.op == Op::in;
             const bool named = f.field != "event.action" ||
                                (word ? occurs_as_word(kSshActions, v) : kSshActions.find(v) != std::string::npos);
-            (named ? absent : no_action).push_back(v);
+            auto& list = named ? absent : no_action;
+            if (std::find(list.begin(), list.end(), v) == list.end()) list.push_back(v);
         }
         if (!no_action.empty())
             add(step, quoted_list(no_action) + (no_action.size() == 1 ? " is not an event.action name" : " are not event.action names") +
@@ -483,12 +489,13 @@ Investigation investigate(Llm& llm, const Index& idx, std::string_view goal, con
             inv.stop = "finish";
             break;
         }
+        if (opt.help.file_names) s.file_names = read_file_names(s.call.query, idx);
         s.dropped = drop_absent_fields(s.call.query, idx, inv.goal);
         if (opt.help.drop_values) s.dropped_values = drop_absent_values(s.call.query, idx, known);
         const auto [it, fresh] = seen.try_emplace(call_key(s.call), k);
         if (!fresh) {
             s.repeats = it->second;
-            const std::string note = s.dropped_values.empty() ? "" : dropped_note(s);
+            const std::string note = s.dropped_values.empty() && s.file_names.empty() ? "" : dropped_note(s);
             inv.steps.push_back(std::move(s));
             messages.push_back({"user", "You already made that call in step " + std::to_string(it->second) +
                                             ", so it was not run again: its rows are above. " +
@@ -616,6 +623,7 @@ nlohmann::json to_json(const Investigation& inv) {
                          {"outside_window", s.outside_window},
                          {"dropped", filters_json(s.dropped)},
                          {"dropped_values", filters_json(s.dropped_values)},
+                         {"file_names", filters_json(s.file_names)},
                          {"feedback", s.feedback},
                          {"llm_ms", s.llm_ms},
                          {"tool_ms", s.tool_ms},

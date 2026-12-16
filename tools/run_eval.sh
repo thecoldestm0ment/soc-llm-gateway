@@ -11,7 +11,7 @@ set -uo pipefail
 [ $# -ge 4 ] || { sed -n '2,10p' "$0"; exit 2; }
 out=${OUT:-data/private/eval}
 eval_dirs=${EVAL:-data/eval/stolen_key data/eval/bad_installer data/eval/lateral data/eval/quiet_day}
-settings=(none=none all=all no_drop=overview,count_tops,hints)
+settings=(none=none all=all no_drop=overview,count_tops,hints,file_names)
 for s in "${settings[@]}"; do
   if compgen -G "$out/${s%%=*}/results_$2_*.jsonl" > /dev/null; then
     echo "error: $out/${s%%=*} already has results for $2; set OUT to a new folder"; exit 1

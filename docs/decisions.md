@@ -340,7 +340,7 @@ injection, time, report and investigation. Code versions of the GPU runs: M2.2, 
   - Gemma kept guessing external addresses on egress despite the feedback.
   - One run per goal shows the mechanism works. It does not measure how often it does.
 
-## 22. The planner is told what the log holds (M4, not yet run on a GPU)
+## 22. The planner is told what the log holds (M4)
 
 - **Problem (M3.3).** All 10 LLM runs hit the step limit, and 21 of their 40 steps brought no new
   event. Most of the waste came from what the planner could not know: it guessed event codes,
@@ -399,7 +399,7 @@ injection, time, report and investigation. Code versions of the GPU runs: M2.2, 
   - Without a goal that gets worse, at least 6 must get better for p < 0.05.
   - The logs are synthetic, and the overview lists every host because there are at most 6.
 
-## 24. The gateway reports what the searches did not find (M4, not yet run on a GPU)
+## 24. The gateway reports what the searches did not find (M4)
 
 - **Problem.** An investigation whose searches all matched nothing had no evidence rows, so no findings
   were written: the page ended empty, although "this log has none" was the answer. And when a
@@ -424,3 +424,32 @@ injection, time, report and investigation. Code versions of the GPU runs: M2.2, 
 - **Limits.** "Not found" covers the searches that were made and what the log records, not whether the thing
   happened. A value the planner made up is reported too ("4688 is nowhere in this log"): true, but it may
   not answer the goal. A prefix like `10.0.0.0` is compared as text, not as a network.
+
+## 25. A program's file name selects its paths (M4, not yet run on a GPU)
+
+- **Problem.** In the first GPU run of decision 23 (144 investigations), the help of decision 22 did not
+  clearly raise the needed parts shown: Gemma 8 to 9 of 30, Llama 4 to 7 (both models together: 7 goals better, 3
+  worse, p = 0.34). With all help on, 25 of the 46 steps that found nothing, over the 18 goals that need
+  parts, asked a path field for a bare file name (`process.executable eq clipshelf.exe`). The log holds the
+  full path, and the gateway's own timeline rows name programs without it.
+- **Decision.** A fifth part of `PlannerHelp`, `file_names` (`read_file_names`). In an `eq`, `in`, `ne` or
+  `not_in` on `process.executable`, `process.parent.executable`, `file.path` or `dll.path`, a value without a
+  separator becomes every path of the log whose last part is that name, ignoring case. The whole name must
+  match: `svc.exe` does not select `updsvc.exe`.
+  - `process.name` is a field of sshd lines only. An `eq` or `in` on it moves to `process.executable` when it
+    would select nothing as it is and a program has that name.
+  - The query is rewritten before the repeat check, so the same program asked for by name and by path is
+    one call. The steps table shows the paths that were searched and the condition as the planner wrote it,
+    and the planner is told.
+  - A name that no path ends in stays, so "nowhere in this log" (decision 24) is still reported.
+- **Scope.** Investigations only. Ask queries and playbooks do not change, and `--planner-help none` is still
+  the M3 loop (26 of 26 recorded runs give the same rows). In `tools/run_eval.sh`, `all` and `no_drop` now
+  include this part, so their results are not comparable with the first run's.
+- **Estimate (offline).** The recorded calls of the first GPU run, run again with the part on (18 goals that need
+  parts, all help): steps that find nothing fall from 46 to 21, and needed parts shown go from 16 to 18 of 60.
+  No goal loses a part. The same calls were replayed, so this does not show what the models would do after a
+  search that now finds something. The fault was found on these goals: a fair measurement needs new ones.
+- **Limits.** Programs of the same name in different folders are selected together, for example a fake
+  `svchost.exe` in a Temp folder and the real one. The query lists each path, but a timeline row shows only
+  the file name. A name found in so many folders that the filter would pass 16 values stays as written. `prefix` and names
+  without their extension (`powershell`) are not handled; `contains` already finds those.

@@ -180,6 +180,7 @@ function stepNote(s) {
   if (s.tool === "finish") return "finished";
   return `${s.total} events` + (s.rows ? `, rows ${refs(Array.from({length: s.rows}, (_, k) => s.first_row + k))}` : "") +
     (s.outside_window ? ` <span class="step-err">outside the investigation window</span>` : "") +
+    ((s.file_names || []).length ? ` <span class="meta">read ${esc(s.file_names.map(f => `${f.field} ${f.op} ${f.values.join(", ")}`).join("; "))} as a file name, in any folder</span>` : "") +
     ((s.dropped || []).length ? ` <span class="step-err">dropped ${esc(s.dropped.map(f => `${f.field} ${f.op} ${f.values.join(", ")}`).join("; "))} (no such field in this log)</span>` : "") +
     ((s.dropped_values || []).length ? ` <span class="step-err">dropped ${esc(s.dropped_values.map(f => `${f.field} ${f.op} ${f.values.join(", ")}`).join("; "))} (no such value in this log)</span>` : "") +
     (s.feedback ? `<details class="meta"><summary>told the model about this result</summary><pre>${esc(s.feedback)}</pre></details>` : "");

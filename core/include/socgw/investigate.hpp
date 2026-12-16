@@ -51,6 +51,7 @@ struct PlannerHelp {
     bool count_tops = true;   // count also names the most frequent hosts, addresses, users and programs
     bool hints = true;        // says why a group_by has no rows and which values of an "in" match nothing;
                               // eq / ne with several values is read as in / not_in
+    bool file_names = true;   // a program's file name without a folder selects its paths (read_file_names)
 };
 // "all", "none", or names separated by commas, e.g. "overview,hints". nullopt for anything else.
 std::optional<PlannerHelp> parse_planner_help(std::string_view s);
@@ -66,6 +67,7 @@ struct Step {
     bool outside_window = false;  // the call wrote its own time, reaching outside the investigation window
     std::vector<Filter> dropped;  // filters on fields the log lacks, not written in the goal (drop_absent_fields)
     std::vector<Filter> dropped_values;  // filters on values found nowhere in the log or the goal (drop_absent_values)
+    std::vector<Filter> file_names;      // filters read as file names, as the planner wrote them (read_file_names)
     std::string feedback;         // the call selected nothing: each condition's own count (zero_result_feedback);
                                   // or why a group_by has no rows, or which values of an "in" match nothing
     double llm_ms = 0, tool_ms = 0;

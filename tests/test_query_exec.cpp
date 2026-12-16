@@ -180,3 +180,60 @@ TEST_CASE("absent_value_is_looked_up_in_fields_too") {
     q.filters[1].values = {"accepted_"};
     CHECK(drop_absent_values(q, idx, "goal").size() == 1);
 }
+
+TEST_CASE("a_bare_file_name_selects_its_paths") {
+    auto program = [](uint32_t id, const char* path, const char* parent) {
+        Event e = make_event(id, id, "x");
+        e.fields = {{"event.code", "1"}, {"process.executable", path}, {"process.parent.executable", parent}};
+        return e;
+    };
+    const auto idx = Index::build({program(0, R"(C:\Users\a\Teams.exe)", R"(C:\Windows\explorer.exe)"),
+                                   program(1, R"(C:\Users\b\teams.EXE)", "System"),
+                                   program(2, R"(C:\Users\a\MyTeams.exe)", R"(C:\Windows\explorer.exe)"),
+                                   program(3, "/usr/sbin/sshd", "System"),
+                                   make_event(4, 4, "Nov 20 09:20:01 h sshd[1]: Failed password for root from 10.0.0.1 port 1 ssh2")});
+    auto ids = [&](Filter f, size_t read) {
+        Query one = q({std::move(f)});
+        CHECK(read_file_names(one, idx).size() == read);
+        return run_query(idx, one).ids;
+    };
+    CHECK(ids({"process.executable", Op::eq, {"Teams.exe"}}, 1) == Ids{0, 1});  // any folder, any case, whole name
+    CHECK(ids({"process.executable", Op::in, {"teams.exe", "sshd", "gone.exe"}}, 1) == Ids{0, 1, 3});
+    CHECK(ids({"process.parent.executable", Op::eq, {"explorer.exe"}}, 1) == Ids{0, 2});
+    CHECK(ids({"process.executable", Op::ne, {"teams.exe"}}, 1) == Ids{2, 3});  // ne excluded nothing before
+    CHECK(ids({"process.executable", Op::not_in, {"teams.exe", "sshd"}}, 1) == Ids{2});
+    // untouched: a path, a value the field holds as it is, a name the log lacks, contains, another field
+    CHECK(ids({"process.executable", Op::eq, {R"(C:\Users\a\Teams.exe)"}}, 0) == Ids{0});
+    CHECK(ids({"process.parent.executable", Op::eq, {"System"}}, 0) == Ids{1, 3});
+    CHECK(ids({"process.executable", Op::eq, {"gone.exe"}}, 0).empty());
+    CHECK(ids({"process.executable", Op::eq, {""}}, 0).empty());
+    CHECK(ids({"process.executable", Op::contains, {"teams.exe"}}, 0) == Ids{0, 1, 2});
+    CHECK(ids({"process.command_line", Op::eq, {"teams.exe"}}, 0).empty());
+    // process.name is an sshd field: a program asked for there is looked up by its path
+    CHECK(ids({"process.name", Op::eq, {"teams.exe"}}, 1) == Ids{0, 1});
+    CHECK(ids({"process.name", Op::in, {"sshd", "teams.exe"}}, 0) == Ids{4});  // it selects something as it is
+    CHECK(ids({"process.name", Op::not_in, {"teams.exe"}}, 0) == Ids{4});
+    // what was written is returned, what runs is in the query
+    Query one = q({{"event.code", Op::eq, {"1"}}, {"process.name", Op::eq, {"mYteams.exe"}}});
+    const auto as_written = read_file_names(one, idx);
+    REQUIRE(as_written.size() == 1);
+    CHECK(as_written[0].field == "process.name");
+    CHECK(as_written[0].values == std::vector<std::string>{"mYteams.exe"});
+    CHECK(one.filters.at(1).field == "process.executable");
+    CHECK(one.filters.at(1).op == Op::eq);
+    CHECK(one.filters.at(1).values == std::vector<std::string>{R"(C:\Users\a\MyTeams.exe)"});
+}
+
+TEST_CASE("a_file_name_in_too_many_folders_stays_as_written") {
+    // a query takes at most kMaxValues values; a recorded one must still parse when it is checked again
+    std::vector<Event> events;
+    for (uint32_t i = 0; i <= kMaxValues; ++i) {
+        Event e = make_event(i, i, "x");
+        e.fields = {{"process.executable", "C:\\t" + std::to_string(i) + "\\setup.exe"}};
+        events.push_back(std::move(e));
+    }
+    const auto idx = Index::build(std::move(events));
+    Query one = q({{"process.executable", Op::eq, {"setup.exe"}}});
+    CHECK(read_file_names(one, idx).empty());
+    CHECK(one.filters.at(0).values == std::vector<std::string>{"setup.exe"});
+}

@@ -50,6 +50,15 @@ bool looks_up_values(const Filter& f);
 // eq / in filter, as a part of a text for prefix / contains.
 bool value_in_log(const Index& idx, const Filter& f, std::string_view value);
 
+// A program or file asked for by its name alone (M4: "process.executable eq clipshelf.exe" found
+// nothing, although the gateway's own rows name programs that way). In an eq, in, ne or not_in
+// filter on a path field, such a value becomes every path of the log that ends in that name, in any
+// folder, ignoring case. An eq or in on process.name, which only sshd lines have, is moved to
+// process.executable when it would select nothing as it is and a program has one of the names.
+// Values that are paths, or that no path ends in, stay; so does a filter that would get more than
+// kMaxValues values. Returns the changed filters as they were written.
+std::vector<Filter> read_file_names(Query& q, const Index& idx);
+
 // Why a query found nothing, for the planner's retry (M2.2: an 8B planner put user names in
 // process.name, and a retry that only restated the prompt's rules fixed none of 192 such queries).
 
