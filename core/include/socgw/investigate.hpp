@@ -56,6 +56,9 @@ struct PlannerHelp {
                               // not run; the first one does not count as a step
     bool rare_rows = true;    // a result too long to show whole gives up part of its rows to its rarest programs, users,
                               // addresses or values; a count also shows its rarest events as rows
+    bool clashes = true;      // conditions that no event meets together: says which, and what would select events; a
+                              // negation that only excludes events without its field is dropped (drop_idle_negations);
+                              // conditions that selected nothing are not tried again
 };
 // "all", "none", or names separated by commas, e.g. "overview,hints". nullopt for anything else.
 std::optional<PlannerHelp> parse_planner_help(std::string_view s);
@@ -64,7 +67,8 @@ struct Step {
     ToolCall call;        // as parsed (tool empty when the reply was refused)
     std::string reply;    // the model's reply (playbook: the call as JSON)
     std::string error;    // why the call was refused (told to the model)
-    int repeats = 0;      // > 0: the same call as step `repeats` (1-based): not run again
+    int repeats = 0;      // > 0: step `repeats` (1-based) answers it, so it was not run: the same call, or one with at
+                          // least the conditions with which that step selected nothing (PlannerHelp::clashes)
     bool already_shown = false;  // the overview answers the call (PlannerHelp::skip_known): not run
     size_t total = 0;     // events the call's query selects (group_by: events grouped)
     size_t first_row = 0; // evidence rows this step added: first_row .. first_row + rows - 1 (1-based)
@@ -73,6 +77,7 @@ struct Step {
     bool outside_window = false;  // the call wrote its own time, reaching outside the investigation window
     std::vector<Filter> dropped;  // filters on fields the log lacks, not written in the goal (drop_absent_fields)
     std::vector<Filter> dropped_values;  // filters on values found nowhere in the log or the goal (drop_absent_values)
+    std::vector<Filter> dropped_idle;    // negated filters on a field the other filters' events lack (drop_idle_negations)
     std::vector<Filter> file_names;      // filters read as file names, as the planner wrote them (read_file_names)
     std::string feedback;         // the call selected nothing: each condition's own count (zero_result_feedback);
                                   // or why a group_by has no rows, or which values of an "in" match nothing

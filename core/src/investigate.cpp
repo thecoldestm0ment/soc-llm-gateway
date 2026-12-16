@@ -3,6 +3,7 @@
 #include <algorithm>
 #include <map>
 #include <optional>
+#include <set>
 #include <span>
 
 #include "socgw/prompt.hpp"
@@ -65,7 +66,10 @@ std::string system_prompt(int max_steps, const PlannerHelp& help) {
            kSshActions +
            "; the client is source.ip and the server is host.name.\n"
            "- Sysmon: event.code 1 is a process start (process.executable, process.parent.executable, "
-           "process.command_line), 3 a network connection (source.ip, destination.ip, destination.port).\n"
+           "process.command_line), 3 a network connection (source.ip, destination.ip, destination.port).\n" +
+           std::string(help.clashes ? "- sshd lines have no event.code and Sysmon events have no event.action: never put both in "
+                                      "one call.\n"
+                                    : "") +
            "Fields you may use: " +
            field_list() + ".";
 }
@@ -317,6 +321,7 @@ std::string dropped_note(const Step& s) {
         msg += why;
     };
     note(s.dropped, " no event in this log has that field.");
+    note(s.dropped_idle, " the events the other conditions select do not have that field, so it only excluded all of them.");
     note(s.dropped_values, " that value is nowhere in this log, nor in the goal. The result is without that condition.");
     return msg;
 }
@@ -336,7 +341,8 @@ const std::vector<std::pair<const char*, bool PlannerHelp::*>> kHelpParts = {
     {"hints", &PlannerHelp::hints},
     {"file_names", &PlannerHelp::file_names},
     {"skip_known", &PlannerHelp::skip_known},
-    {"rare_rows", &PlannerHelp::rare_rows}};
+    {"rare_rows", &PlannerHelp::rare_rows},
+    {"clashes", &PlannerHelp::clashes}};
 
 PlannerHelp no_help() {
     PlannerHelp h;
@@ -416,6 +422,65 @@ std::string quoted_list(const std::vector<std::string>& values) {
     std::string s;
     for (const auto& v : values) s += (s.empty() ? "\"" : ", \"") + shorten(v, 80) + "\"";
     return shorten(std::move(s), 160);
+}
+
+// Why a call selected nothing although each of its conditions selects events in its time: the pairs
+// that never meet, with what the events of each have instead, and the conditions without which the
+// others do select events. "" if a condition selects nothing by itself (zero_result_feedback says
+// that). It never asks to drop a condition of the goal: then finding nothing is the answer.
+std::string clash_note(const Index& idx, const Query& q) {
+    constexpr size_t kPairs = 3, kValues = 5;
+    const auto& fs = q.filters;
+    auto only = [&](std::vector<Filter> filters) {
+        Query part = q;
+        part.filters = std::move(filters);
+        return part;
+    };
+    if (fs.size() < 2) return "";
+    std::vector<size_t> alone;
+    for (const auto& f : fs) {
+        alone.push_back(all_matches(idx, only({f})).size());
+        if (alone.back() == 0) return "";
+    }
+    auto name = [&](const Filter& f) { return shorten(describe(Query{{f}, std::nullopt, std::nullopt, 1}), 160); };
+    auto events = [](size_t n) { return std::to_string(n) + (n == 1 ? " event" : " events"); };
+    auto side = [&](size_t i, const char* which, const std::string& field) {
+        const auto g = group_by(idx, only({fs[i]}), field, kValues, 120);
+        return (alone[i] == 1 ? std::string("the only event with the ") + which + " has "
+                              : "the " + events(alone[i]) + " with the " + which + " have ") +
+               (g.rows.empty() ? "no " + field : field + " " + value_list(g));
+    };
+    std::string lines;
+    size_t pairs = 0;
+    for (size_t i = 0; i < fs.size(); ++i)
+        for (size_t k = i + 1; k < fs.size() && pairs < kPairs; ++k) {
+            if (!all_matches(idx, only({fs[i], fs[k]})).empty()) continue;
+            ++pairs;
+            lines += "- " + name(fs[i]) + " and " + name(fs[k]) + " never meet: " + side(i, "first", fs[k].field) + "; " +
+                     side(k, "second", fs[i].field) + ".\n";
+        }
+    for (size_t i = 0; fs.size() > 2 && i < fs.size(); ++i) {
+        auto others = fs;
+        others.erase(others.begin() + static_cast<std::ptrdiff_t>(i));
+        if (const size_t n = all_matches(idx, only(std::move(others))).size(); n > 0)
+            lines += "- Without " + name(fs[i]) + ", the others select " + events(n) + ".\n";
+    }
+    return "Each condition selects events, but no event meets all of them:\n<results>\n" + escape_block_tags(lines) +
+           "</results>\nIf the goal itself asks for all of them, nothing matches, and that is the answer. Otherwise keep the "
+           "conditions the goal is about and leave out the one that does not belong with them.";
+}
+
+// A call's conditions and time, however ordered, once it selected nothing.
+struct EmptyCall {
+    std::set<std::string> filters;
+    std::string time;
+    int step = 0;  // 1-based
+};
+
+EmptyCall conditions_of(const Query& q, int step) {
+    EmptyCall e{{}, q.time ? q.time->from + '\x1f' + q.time->to : "", step};
+    for (const auto& f : filters_json(q.filters)) e.filters.insert(f.dump());
+    return e;
 }
 
 // Fills inv.not_found from the steps. "Nowhere in this log" is said only of a value that is in no
@@ -556,6 +621,7 @@ Investigation investigate(Llm& llm, const Index& idx, std::string_view goal, con
                                          {"user", first + "Call the first tool."}};
     const std::string known = inv.goal + "\n" + kSshActions + "\n" + kSysmonCodes;  // values the planner was given
     std::map<std::string, int> seen;  // call -> its step (1-based)
+    std::vector<EmptyCall> empty_calls;
     size_t result_chars = 0;
     const auto rarity = rarity_for(idx, opt.help);
     const bool hosts_known = opt.help.skip_known && opt.help.overview && lists_every_host(idx, opt.window);
@@ -598,6 +664,7 @@ Investigation investigate(Llm& llm, const Index& idx, std::string_view goal, con
         if (opt.help.file_names) s.file_names = read_file_names(s.call.query, idx);
         s.dropped = drop_absent_fields(s.call.query, idx, inv.goal);
         if (opt.help.drop_values) s.dropped_values = drop_absent_values(s.call.query, idx, known);
+        if (opt.help.clashes) s.dropped_idle = drop_idle_negations(s.call.query, idx);
         if (hosts_known && asks_events_per_host(idx, s.call, opt.window)) {
             s.already_shown = true;
             const std::string note = dropped_note(s);
@@ -616,18 +683,37 @@ Investigation investigate(Llm& llm, const Index& idx, std::string_view goal, con
         const auto [it, fresh] = seen.try_emplace(call_key(s.call), static_cast<int>(inv.steps.size()) + 1);
         if (!fresh) {
             s.repeats = it->second;
-            const std::string note = s.dropped_values.empty() && s.file_names.empty() ? "" : dropped_note(s);
+            const std::string note =
+                s.dropped_values.empty() && s.file_names.empty() && s.dropped_idle.empty() ? "" : dropped_note(s);
             inv.steps.push_back(std::move(s));
             messages.push_back({"user", "You already made that call in step " + std::to_string(it->second) +
                                             ", so it was not run again: its rows are above. " +
                                             (note.empty() ? "" : note.substr(1) + "\n") + left});
             continue;
         }
+        // conditions that selected nothing select nothing with another tool, nor with more conditions
+        const auto now = conditions_of(s.call.query, static_cast<int>(inv.steps.size()) + 1);
+        const auto empty = std::find_if(empty_calls.begin(), empty_calls.end(), [&](const EmptyCall& e) {
+            return e.time == now.time && std::includes(now.filters.begin(), now.filters.end(), e.filters.begin(), e.filters.end());
+        });
+        if (empty != empty_calls.end()) {
+            s.repeats = empty->step;
+            const std::string note = dropped_note(s);
+            inv.steps.push_back(std::move(s));
+            messages.push_back({"user", "Step " + std::to_string(empty->step) + " found no event with " +
+                                            (empty->filters == now.filters ? "these conditions, whatever the tool"
+                                                                           : "part of these conditions, and more conditions can only select fewer") +
+                                            ", so that call was not run. Look for something else, or with other conditions." + note + "\n" + left});
+            continue;
+        }
         const auto t_tool = Clock::now();
         auto result = run_tool(idx, s.call, opt, rarity ? &*rarity : nullptr, inv.evidence);
         // nothing selected: what each condition selects on its own, from the index (as ask() does)
         if (result.total == 0 && !s.call.query.filters.empty())
+            s.feedback = opt.help.clashes ? clash_note(idx, s.call.query) : "";
+        if (result.total == 0 && !s.call.query.filters.empty() && s.feedback.empty())
             s.feedback = zero_result_feedback(s.call.query, check_filters(idx, s.call.query));
+        if (opt.help.clashes && result.total == 0) empty_calls.push_back(now);
         if (opt.help.hints)
             if (const auto h = result_hints(idx, s.call, result); !h.empty()) s.feedback = s.feedback.empty() ? h : h + "\n" + s.feedback;
         s.tool_ms = ms_since(t_tool);
@@ -746,6 +832,7 @@ nlohmann::json to_json(const Investigation& inv) {
                          {"outside_window", s.outside_window},
                          {"dropped", filters_json(s.dropped)},
                          {"dropped_values", filters_json(s.dropped_values)},
+                         {"dropped_idle", filters_json(s.dropped_idle)},
                          {"file_names", filters_json(s.file_names)},
                          {"feedback", s.feedback},
                          {"llm_ms", s.llm_ms},

@@ -308,6 +308,24 @@ std::vector<Filter> read_file_names(Query& q, const Index& idx) {
     return as_written;
 }
 
+std::vector<Filter> drop_idle_negations(Query& q, const Index& idx) {
+    auto negated = [](const Filter& f) { return f.op == Op::ne || f.op == Op::not_in || f.op == Op::not_cidr; };
+    Query rest = q;
+    std::erase_if(rest.filters, negated);
+    if (rest.filters.empty() || rest.filters.size() == q.filters.size()) return {};
+    rest.limit = static_cast<int>(std::max<size_t>(idx.size(), 1));
+    const auto ids = run_query(idx, rest).ids;
+    if (ids.empty()) return {};
+    std::vector<bool> drop;
+    for (const Filter& f : q.filters)
+        drop.push_back(negated(f) && std::none_of(ids.begin(), ids.end(), [&](uint32_t id) {
+            const auto& fields = idx.event(id).fields;
+            return std::any_of(fields.begin(), fields.end(), [&](const auto& kv) { return kv.first == f.field; });
+        }));
+    if (std::find(drop.begin(), drop.end(), true) == drop.end()) return {};
+    return take_filters(q, drop);
+}
+
 QueryCheck check_filters(const Index& idx, const Query& q) {
     QueryCheck c;
     for (const auto& f : q.filters) {

@@ -59,6 +59,13 @@ bool value_in_log(const Index& idx, const Filter& f, std::string_view value);
 // kMaxValues values. Returns the changed filters as they were written.
 std::vector<Filter> read_file_names(Query& q, const Index& idx);
 
+// A negated filter never selects an event that lacks its field, so "process starts whose event.action is
+// not disconnect" selects nothing: process starts have no event.action. Takes out the negated filters on
+// a field that no event the other filters select has (with one, the query selects nothing); those
+// events meet the negation as it was meant. Returns the filters taken out. A query of negated filters
+// only is left as it is.
+std::vector<Filter> drop_idle_negations(Query& q, const Index& idx);
+
 // Why a query found nothing, for the planner's retry (M2.2: an 8B planner put user names in
 // process.name, and a retry that only restated the prompt's rules fixed none of 192 such queries).
 

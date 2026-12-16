@@ -568,10 +568,35 @@ injection, time, report and investigation. Code versions of the GPU runs: M2.2, 
 - **Real log** (the same one, about 144,000 events). Eight searches show at least as many rows of the attack's programs
   as before; over the whole log, 4 instead of 0. A count over the whole log takes 0.9 s instead of 0.5 s.
 - **Scope.** Investigations that ask the planner. Playbooks and the report do not change, and `--planner-help none` is
-  still the M3 loop. `tools/run_eval.sh` now names the parts of `all`, so it still runs the comparison of decision 28.
+  still the M3 loop.
 - **Limits.**
   - It was chosen on the results of both goal sets, so neither can show that it helps. That needs new goals and a GPU
     run.
   - The replay keeps the recorded calls. What the models ask next once they see other rows is not known.
   - More rare rows may raise false suspicion on goals whose answer is "none".
   - 37 of the 70 parts were never selected by a search. This does not help them.
+
+## 30. Conditions that cannot meet are explained (M4, not yet run on a GPU)
+
+- **Problem.** In the second GPU run with all help, 116 of 335 calls that ran selected no event.
+  - For 16 of them every condition matches events, only not together: an sshd action with a Sysmon event code, process
+    starts on a Linux server, a program on hosts that never ran it. The planner was told that each condition matches
+    some events and that none matches all. Llama then made the same search four times, with another tool each time.
+  - Some calls ask for process starts whose `event.action` is *not* one of the SSH ones. A negation never selects an
+    event that lacks the field, and no process start has that one.
+  - 26 of the 116 had exactly the conditions of an earlier empty call, with another tool.
+- **Decision.** An eighth part of `PlannerHelp`, `clashes`. For investigations only.
+  - An empty call whose conditions each select events names the pairs that never meet, with what the events of each side
+    have in the other's field, and the conditions without which the others do select events.
+  - If a call is empty and a negated condition is on a field that none of the events the other conditions select has,
+    the gateway drops it (`drop_idle_negations`) and says so: those events meet the negation as it was meant.
+  - Conditions that selected nothing are not run again with another tool, nor with more conditions. This counts as a
+    step, like a repeated call.
+  - The planner is told at the start that sshd lines have no `event.code` and Sysmon events no `event.action`.
+- **Not done.** The gateway does not drop a positive condition to get rows. "Nothing matches" is the right answer when the
+  goal asks for all of the conditions, and rows without one of them invite a false claim on such goals.
+- **Estimate (offline).** The recorded calls of both GPU runs, run again with `rare_rows` and with this added: no needed
+  part is lost, and at most one per setting is gained. In the second run with all help, the empty calls that run go from
+  116 to 79. What matters is what the models do with the explanation, which a replay cannot show.
+- **Limits.** Most empty calls (100 of the 116) have a condition that matches nothing by itself. Many of those are
+  right: the goal asks about something that is not there.
