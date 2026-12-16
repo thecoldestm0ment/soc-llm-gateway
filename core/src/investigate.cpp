@@ -322,9 +322,9 @@ std::string quoted_list(const std::vector<std::string>& values) {
 // looked in the wrong field (a file name where the log has a path), and says that instead. Nor is
 // it said of an action name the gateway never writes: "login_failure" is in no log, failed logins are.
 void collect_not_found(Investigation& inv, const Index& idx) {
-    auto add = [&](size_t step, std::string text, bool sure) {
+    auto add = [&](size_t step, std::string text, bool sure, std::vector<std::string> values = {}) {
         if (std::none_of(inv.not_found.begin(), inv.not_found.end(), [&](const auto& n) { return n.text == text; }))
-            inv.not_found.push_back({step, std::move(text), sure});
+            inv.not_found.push_back({step, std::move(text), sure, std::move(values)});
     };
     auto add_nowhere = [&](size_t step, const Filter& f) {
         std::vector<std::string> absent, no_action;
@@ -344,7 +344,7 @@ void collect_not_found(Investigation& inv, const Index& idx) {
                           ", so this search does not show whether it happened.", false);
         if (!absent.empty())
             add(step, quoted_list(absent) + (absent.size() == 1 ? " is" : " are") + " nowhere in this log (searched as " +
-                          f.field + " " + std::string(to_string(f.op)) + ").", true);
+                          f.field + " " + std::string(to_string(f.op)) + ").", true, absent);
     };
     for (size_t n = 1; n <= inv.steps.size(); ++n) {
         const Step& s = inv.steps[n - 1];
@@ -385,7 +385,9 @@ void finish_up(Llm& llm, const Index& idx, Investigation& inv, const Investigate
             for (const auto& n : inv.not_found) header += "- " + escape_block_tags(n.text) + "\n";
             header += "</not_found>";
         }
-        inv.summary = summarize_rows(llm, idx, inv.evidence, header, opt.summary);
+        std::vector<std::string> absent;
+        for (const auto& n : inv.not_found) absent.insert(absent.end(), n.values.begin(), n.values.end());
+        inv.summary = summarize_rows(llm, idx, inv.evidence, header, opt.summary, absent);
         if (inv.summary.error != "no row fits the context budget") ++inv.llm_calls;
         inv.prompt_tokens += inv.summary.prompt_tokens;
         inv.completion_tokens += inv.summary.completion_tokens;
@@ -634,7 +636,7 @@ nlohmann::json to_json(const Investigation& inv) {
     }
     for (size_t i = 0; i < inv.evidence.size(); ++i) evidence.push_back(to_json(inv.evidence[i], i + 1));
     nlohmann::json not_found = nlohmann::json::array();
-    for (const auto& n : inv.not_found) not_found.push_back({{"step", n.step}, {"text", n.text}, {"sure", n.sure}});
+    for (const auto& n : inv.not_found) not_found.push_back({{"step", n.step}, {"text", n.text}, {"sure", n.sure}, {"values", n.values}});
     nlohmann::json help;
     for (const auto& [name, part] : kHelpParts) help[name] = inv.help.*part;
     return {{"goal", inv.goal},
@@ -717,7 +719,10 @@ Recheck recheck(const Index& idx, const nlohmann::json& rec, const InvestigateOp
                                 {"unknowns", sum.at("unknowns")}};
         for (const auto& f : sum.at("facts")) reply["facts"].push_back({{"text", f.at("text")}, {"rows", f.at("rows")}, {"count", f.at("count")}});
         const size_t given = std::min(sum.value("rows_given", out.evidence.size()), out.evidence.size());
-        out.summary = parse_summary(reply.dump(), idx, std::span<const EvidenceRow>(out.evidence).first(given));
+        std::vector<std::string> absent;  // none in a record from before they were kept
+        for (const auto& n : rec.value("not_found", nlohmann::json::array()))
+            for (const auto& v : n.value("values", nlohmann::json::array())) absent.push_back(v.get<std::string>());
+        out.summary = parse_summary(reply.dump(), idx, std::span<const EvidenceRow>(out.evidence).first(given), absent);
     }
     out.summary.rows_given = sum.value("rows_given", size_t{0});
     out.summary.rows_total = sum.value("rows_total", size_t{0});

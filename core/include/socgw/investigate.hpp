@@ -82,6 +82,7 @@ struct NotFound {
     std::string text;
     bool sure = false;  // false: the value is in the log after all, or the log has no such field, so
                         // the search does not show that the thing is absent
+    std::vector<std::string> values;  // what is nowhere in the log: a fact that names one is flagged
 };
 
 struct InvestigateOptions {

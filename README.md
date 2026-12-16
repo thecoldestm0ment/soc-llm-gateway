@@ -44,8 +44,8 @@ among those shown (cited mode). A value from another event is *swapped*, and one
 *fabricated*. A reply cut at the token limit or not the expected JSON is *malformed*, never
 verified. This checks where values came from, not whether the prose is true.
 
-**Checked** (a fact in a report or investigation): its IOCs, user/host/program names, counts,
-numbers (including durations) and times of day all hold in the rows the fact cites. Counts over
+**Checked** (a fact in a report or investigation): its IOCs, user/host/program names, file names,
+counts, numbers (including durations) and times of day all hold in the rows the fact cites. Counts over
 several rows count shared events once. Hypotheses are shown apart and not checked. Words that
 name the kind of event or a direction are not checked.
 
@@ -141,6 +141,7 @@ A verified answer: the hash is bound to the process event it came from, which is
 - Structured, templated questions; one synthetic incident with two variants for investigations.
   A single run per goal shows mechanisms, not rates.
 - Fact checks cover values, not the kind of event, direction or order. Hypotheses are unchecked.
+  A made-up user or host name is noticed only if one of the investigation's searches looked for it.
 - The 8B planner is sensitive to prompt wording (S6 moves by up to four of 25 questions) and
   keeps a few habits, such as user names in `process.name`.
 - The planted-instruction set ran once, on an earlier version (`e977a3e`).

@@ -316,6 +316,42 @@ bool names_word(std::string_view text_lower, std::string_view name) {
     return false;
 }
 
+// File extensions a fact's words are recognized by as file names. Not here: endings that are also
+// domains (com) or that name a log source in prose (log, service, conf).
+constexpr std::string_view kFileExtensions[] = {
+    "exe", "dll", "sys", "scr", "bat", "cmd", "ps1", "vbs", "js",  "jar", "msi", "lnk", "hta", "pdf", "doc",
+    "docx", "docm", "xls", "xlsx", "xlsm", "ppt", "pptx", "rtf", "txt", "csv", "zip", "rar", "7z", "gz", "iso",
+    "img", "sh", "py", "elf", "tmp", "dat", "dmp"};
+
+// The file names in `text_lower`, without their folder, each once. A name with a space in it gives
+// its last word ("my tool.exe": "tool.exe"), which the log's value holds as a word too.
+std::vector<std::string> file_names_in(std::string_view text_lower) {
+    auto name_char = [](char c) { return word_char(c) || std::string_view("-.~$+()").find(c) != std::string_view::npos; };
+    std::vector<std::string> out;
+    for (size_t dot = text_lower.find('.'); dot != std::string_view::npos; dot = text_lower.find('.', dot + 1)) {
+        size_t end = dot + 1;
+        while (end < text_lower.size() && word_char(text_lower[end])) ++end;
+        const auto ext = text_lower.substr(dot + 1, end - dot - 1);
+        if (std::find(std::begin(kFileExtensions), std::end(kFileExtensions), ext) == std::end(kFileExtensions)) continue;
+        if (end + 1 < text_lower.size() && text_lower[end] == '.' && word_char(text_lower[end + 1])) continue;  // "a.pdf.exe"
+        size_t begin = dot;
+        while (begin > 0 && name_char(text_lower[begin - 1])) --begin;
+        std::string name(text_lower.substr(begin, end - begin));
+        // "(powershell.exe)" is the name in parentheses; "report(1).pdf" is a name with them
+        while (!name.empty() && !word_char(name[0]) &&
+               (name[0] != '(' || std::count(name.begin(), name.end(), '(') > std::count(name.begin(), name.end(), ')')))
+            name.erase(0, 1);
+        if (name.size() > ext.size() + 1 && std::find(out.begin(), out.end(), name) == out.end()) out.push_back(std::move(name));
+    }
+    return out;
+}
+
+// The event holds `word` (lowercase) as a whole word, in a field or in its raw line.
+bool event_holds(const Event& e, std::string_view word) {
+    return names_word(lower(e.raw), word) ||
+           std::any_of(e.fields.begin(), e.fields.end(), [&](const auto& f) { return names_word(lower(f.second), word); });
+}
+
 // The claim's span of the day overlaps the row's first..last (a row over several days holds any time).
 bool row_holds_time(const EvidenceRow& r, const TimeClaim& c) {
     if (!r.first || !r.last) return false;
@@ -491,7 +527,7 @@ GroupResult group_by(const Index& idx, const Query& q, std::string_view field, s
 }
 
 Fact check_fact(const Index& idx, std::span<const EvidenceRow> rows, std::string text, std::vector<size_t> cited,
-                std::optional<int64_t> count) {
+                std::optional<int64_t> count, std::span<const std::string> absent) {
     Fact f{std::move(text), std::move(cited), count, {}, true};
     auto add = [&](const char* what, bool ok, std::string reason) {
         f.checks.push_back({what, ok, ok ? std::string() : std::move(reason)});
@@ -528,7 +564,8 @@ Fact check_fact(const Index& idx, std::span<const EvidenceRow> rows, std::string
     }
     add("ioc", bad.empty(), bad);
 
-    // every user, host and program name of the log that the text names is held by a cited row
+    // every user, host and program name of the log, and every file name, that the text names is held
+    // by a cited row, and the text names nothing the searches did not find
     {
         std::vector<std::string> known, held;
         for (const Event& e : idx.events()) names_of(e, known);
@@ -548,10 +585,30 @@ Fact check_fact(const Index& idx, std::span<const EvidenceRow> rows, std::string
             });
             if (!part && !std::binary_search(held.begin(), held.end(), n)) missing.push_back(n);
         }
+        std::vector<std::string> nowhere;
+        for (const auto& n : file_names_in(text)) {
+            if (std::find(named.begin(), named.end(), n) != named.end()) continue;
+            named.push_back(n);
+            if (std::any_of(used.begin(), used.end(), [&](uint32_t id) { return event_holds(idx.event(id), n); })) continue;
+            (value_in_log(idx, {"file.path", Op::eq, {}}, n) ? missing : nowhere).push_back(n);
+        }
+        for (const auto& a : absent) {
+            const std::string n = lower(a);
+            const bool letters = std::any_of(n.begin(), n.end(), [](unsigned char c) { return std::isalpha(c); });
+            if (n.size() < 3 || !letters || !names_word(text, n)) continue;  // "numbers" and "ioc" check the rest
+            if (std::find(named.begin(), named.end(), n) != named.end()) continue;
+            named.push_back(n);
+            nowhere.push_back(n);
+        }
         if (!named.empty()) {
-            std::string list;
-            for (const auto& n : missing) list += (list.empty() ? "" : ", ") + n;
-            add("names", missing.empty(), "names " + list + ", which no cited row holds");
+            auto list = [](const std::vector<std::string>& names) {
+                std::string s;
+                for (const auto& n : names) s += (s.empty() ? "names " : ", ") + n;
+                return s;
+            };
+            std::string why = missing.empty() ? "" : list(missing) + ", which no cited row holds";
+            if (!nowhere.empty()) why += (why.empty() ? "" : "; ") + list(nowhere) + ", which occurs nowhere in the log";
+            add("names", why.empty(), why);
         }
     }
 
@@ -668,7 +725,8 @@ nlohmann::json report_summary_schema(size_t n) {
             {"additionalProperties", false}};
 }
 
-ReportSummary parse_summary(std::string_view content, const Index& idx, std::span<const EvidenceRow> rows) {
+ReportSummary parse_summary(std::string_view content, const Index& idx, std::span<const EvidenceRow> rows,
+                            std::span<const std::string> absent) {
     ReportSummary s;
     s.rows_given = s.rows_total = rows.size();
     try {
@@ -677,7 +735,8 @@ ReportSummary parse_summary(std::string_view content, const Index& idx, std::spa
             std::optional<int64_t> count;
             if (const auto& c = f.at("count"); !c.is_null()) count = c.get<int64_t>();
             s.facts.push_back(
-                check_fact(idx, rows, f.at("text").get<std::string>(), row_numbers(f.at("rows"), rows.size()), count));
+                check_fact(idx, rows, f.at("text").get<std::string>(), row_numbers(f.at("rows"), rows.size()), count,
+                           absent));
         }
         for (const auto& h : j.at("hypotheses"))
             s.hypotheses.push_back({h.at("text").get<std::string>(), row_numbers(h.at("rows"), rows.size())});
@@ -697,7 +756,7 @@ ReportSummary summarize_report(Llm& llm, const Index& idx, const Report& report,
 }
 
 ReportSummary summarize_rows(Llm& llm, const Index& idx, std::span<const EvidenceRow> rows, std::string_view header,
-                             const SummaryOptions& opt) {
+                             const SummaryOptions& opt, std::span<const std::string> absent) {
     ReportSummary s;
     s.rows_total = rows.size();
     if (s.rows_total == 0) return s;
@@ -713,7 +772,7 @@ ReportSummary summarize_rows(Llm& llm, const Index& idx, std::span<const Evidenc
     req.timeout = opt.timeout;
     try {
         const auto c = llm.chat(req);
-        s = parse_summary(c.content, idx, rows.first(given));
+        s = parse_summary(c.content, idx, rows.first(given), absent);
         s.truncated = c.finish_reason == "length";
         if (s.truncated && s.parsed) {  // a cut reply is not trusted even if it parses
             s = ReportSummary{};

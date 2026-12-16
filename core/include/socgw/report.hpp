@@ -96,8 +96,9 @@ GroupResult group_by(const Index& idx, const Query& q, std::string_view field, s
 
 // One check of a fact: "rows" (it cites at least one), "ioc" (each hash/IP is bound to an
 // event of a cited row: verify_cited), "names" (each user, host or program file name of the log
-// that the text names as a word is held by an event of a cited row; names the log lacks are not
-// checked), "count" (equals one cited row's count, or the number of distinct events of all the
+// that the text names as a word is held by an event of a cited row, and so is each word that looks
+// like a file name, whether the log has it or not; the text names none of `absent`, the values the
+// investigation's searches found nowhere. Another user or host the log lacks is not noticed), "count" (equals one cited row's count, or the number of distinct events of all the
 // cited rows: rows that share events are not added up), "numbers" (each number the text states,
 // in digits or as a word up to ninety-nine, is a cited row's count, that number of distinct
 // events, a value of a field of a cited event (a port, an event code), a date part of a cited
@@ -143,9 +144,10 @@ struct SummaryOptions {
     std::chrono::milliseconds timeout{120000};
 };
 
-// Checks one fact against the rows given to the model (row numbers 1..rows.size()).
+// Checks one fact against the rows given to the model (row numbers 1..rows.size()). `absent`: values
+// known to be nowhere in the log (NotFound::values).
 Fact check_fact(const Index& idx, std::span<const EvidenceRow> rows, std::string text, std::vector<size_t> cited,
-                std::optional<int64_t> count);
+                std::optional<int64_t> count, std::span<const std::string> absent = {});
 
 // `text` with the tags of the prompts' data blocks (<rows>, <results>, <not_found>) escaped, so that
 // log text inside a block cannot close or open one.
@@ -162,12 +164,13 @@ nlohmann::json report_summary_schema(size_t rows_given);
 
 // Parses the reply and checks every fact; a reply that is not the expected JSON, or cites a row
 // outside 1..rows.size(), is not parsed (raw kept, nothing checked).
-ReportSummary parse_summary(std::string_view content, const Index& idx, std::span<const EvidenceRow> rows);
+ReportSummary parse_summary(std::string_view content, const Index& idx, std::span<const EvidenceRow> rows,
+                            std::span<const std::string> absent = {});
 
 // One LLM call that writes facts, hypotheses and open questions over `rows`, then checks the facts.
 // No rows: no call. LLM failures do not throw: they are in `error`.
 ReportSummary summarize_rows(Llm& llm, const Index& idx, std::span<const EvidenceRow> rows, std::string_view header,
-                             const SummaryOptions& opt = {});
+                             const SummaryOptions& opt = {}, std::span<const std::string> absent = {});
 
 // summarize_rows over the report's timeline, with the report window as the header.
 ReportSummary summarize_report(Llm& llm, const Index& idx, const Report& report, const SummaryOptions& opt = {});

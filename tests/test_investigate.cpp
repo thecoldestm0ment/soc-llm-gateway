@@ -559,7 +559,7 @@ TEST_CASE("an_investigation_that_finds_nothing_says_so_without_the_llm") {
         CHECK(r.inv.not_found[0].step == 1);
         CHECK(r.inv.not_found[0].text == "\"3389\" is nowhere in this log (searched as destination.port eq).");
         const auto j = to_json(r.inv);
-        CHECK(j["not_found"][0] == json{{"step", 1}, {"text", r.inv.not_found[0].text}, {"sure", true}});
+        CHECK(j["not_found"][0] == json{{"step", 1}, {"text", r.inv.not_found[0].text}, {"sure", true}, {"values", {"3389"}}});
     }
 }
 
@@ -739,4 +739,24 @@ TEST_CASE("a_value_written_many_times_is_reported_once") {
     CHECK(r.inv.not_found[0].text == "\"3389\", \"5900\" are nowhere in this log (searched as destination.port in).");
     const auto one = run_calls({call("count", json::array({in("destination.port", {"3389", "3389"})}))});
     CHECK(one.inv.not_found.at(0).text == "\"3389\" is nowhere in this log (searched as destination.port in).");
+}
+
+TEST_CASE("a_fact_cannot_claim_what_the_steps_did_not_find") {
+    // the goal asks about an account the log lacks; the findings model says it logged in
+    const std::string claims = R"({"facts":[{"text":"jfisk logged in to jump01.","rows":[1],"count":null},)"
+                               R"({"text":"jump01 has events.","rows":[1],"count":null}],"hypotheses":[],"unknowns":[]})";
+    fx::FakeLlm llm({call("search", json::array({eq("user.name", "jfisk")})),
+                     call("group_by", json::array({eq("host.name", "jump01")}), "host.name"), kFinish, claims});
+    const auto inv = investigate(llm, demo(), "Did jfisk log in?", morning_opts());
+    REQUIRE(inv.summary.facts.size() == 2);
+    CHECK_FALSE(inv.summary.facts[0].ok);
+    CHECK(inv.summary.facts[1].ok);
+    REQUIRE(inv.not_found.size() == 1);
+    CHECK(inv.not_found[0].values == std::vector<std::string>{"jfisk"});
+    // and a recorded run checked again gives the same verdicts
+    const auto j = to_json(inv);
+    CHECK(j["not_found"][0]["values"] == json{"jfisk"});
+    const auto again = recheck(demo(), j);
+    CHECK_FALSE(again.summary.facts.at(0).ok);
+    CHECK(again.summary.facts.at(1).ok);
 }

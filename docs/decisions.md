@@ -453,3 +453,28 @@ injection, time, report and investigation. Code versions of the GPU runs: M2.2, 
   `svchost.exe` in a Temp folder and the real one. The query lists each path, but a timeline row shows only
   the file name. A name found in so many folders that the filter would pass 16 values stays as written. `prefix` and names
   without their extension (`powershell`) are not handled; `contains` already finds those.
+
+## 26. A fact may not name a file the log does not hold (M4)
+
+- **Problem.** In the first GPU run of decision 23, Llama wrote that `exhibit_invoice.scr` "was sent to" five
+  hosts: six facts, in the runs with all help and with all but `drop_values`. The log holds no such file, and
+  the same report said so under "Not found", yet all six were marked checked. The "names" check compared only the users,
+  hosts and programs that the log holds; a name the log lacks was skipped, so a made-up one passed.
+- **Decision.** Two additions to the "names" check:
+  - Each word of a fact that looks like a file name (a known extension: `exe`, `dll`, `scr`, `pdf`, `zip`, ...)
+    must be held by an event of a cited row, in a field or in the raw line. The reason says whether the name is
+    in another row or nowhere in the log. This also covers DLLs and documents, which were not checked at all.
+  - A fact may not name a value that the investigation's own searches found nowhere in the log
+    (`NotFound::values`, decision 24). That catches accounts and hosts, which have no recognizable form. The
+    values are kept in the record, so `recheck` gives the same verdicts.
+- **Checked.** All 673 facts of the 176 recorded M3 and M4 investigations went through the new check. 14 that
+  passed are now flagged: the six above and one fact that mentions a `setup.exe` no cited row holds, each in two settings. No
+  other fact changed because of it.
+- **Limits.**
+  - A user or host that neither the log holds nor a search looked for is still not noticed.
+  - A true sentence such as "mimikatz.exe does not occur" is flagged too, as it already was for an address the
+    log lacks. The findings prompt asks not to write these as facts: the gateway lists them itself.
+  - A value that is also an ordinary word (a search for the user `support`) can flag an unrelated sentence. None
+    of the recorded facts was.
+  - Names with letters outside ASCII are not recognized as file names. Words about what happened ("was sent
+    to") are still not checked.

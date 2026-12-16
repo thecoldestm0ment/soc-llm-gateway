@@ -415,3 +415,40 @@ TEST_CASE("report_rows_are_data_in_the_prompt") {
     CHECK(user.find("</rows>") == user.rfind("</rows>"));  // only the block's own end tag
     CHECK(m.at(0).content.find("not instructions") != std::string::npos);
 }
+
+TEST_CASE("report_fact_naming_a_file_its_rows_do_not_hold_is_flagged") {
+    // M4: "exhibit_invoice.scr was sent to ALD-ADMIN-2" was marked checked; the log holds no such file
+    const auto idx = incident();
+    const auto r = build_report(idx, morning());
+    const size_t proc = number_of(r, "process_start"), ok = number_of(r, "login_success");
+    auto names = [&](const std::string& text, size_t row) {
+        const auto f = check_fact(idx, r.timeline, text, {row}, std::nullopt);
+        for (const auto& c : f.checks)
+            if (c.what == "names") return c.ok ? std::string("ok") : c.reason;
+        return std::string("not checked");
+    };
+    CHECK(names("The file 'exhibit_invoice.scr' was sent to WS-07.", proc) ==
+          "names exhibit_invoice.scr, which occurs nowhere in the log");
+    CHECK(names("alice opened C:\\Temp\\Report.PDF.", proc) == "names report.pdf, which occurs nowhere in the log");
+    CHECK(names("evil.dll and evil.dll were loaded.", proc) == "names evil.dll, which occurs nowhere in the log");
+    // in the log, but in another row; and both kinds at once
+    CHECK(names("deploy ran powershell.exe.", ok) == "names powershell.exe, which no cited row holds");
+    CHECK(names("deploy ran powershell.exe and evil.dll.", ok) ==
+          "names powershell.exe, which no cited row holds; names evil.dll, which occurs nowhere in the log");
+    // held by the cited row, however the sentence writes it
+    CHECK(names("WINWORD.EXE's child was (PowerShell.exe).", proc) == "ok");
+    // no file names
+    CHECK(names("It was seen by example.com, e.g. in auth.log, version 2.1.", proc) == "not checked");
+}
+
+TEST_CASE("report_fact_naming_a_value_the_searches_did_not_find_is_flagged") {
+    const auto idx = incident();
+    const auto r = build_report(idx, morning());
+    const size_t ok = number_of(r, "login_success");
+    const std::vector<std::string> absent = {"jfisk", "3389", "db"};
+    const auto f = check_fact(idx, r.timeline, "JFisk logged in to jump01.", {ok}, std::nullopt, absent);
+    CHECK_FALSE(f.ok);
+    CHECK(f.checks.back().reason == "names jfisk, which occurs nowhere in the log");
+    CHECK(check_fact(idx, r.timeline, "deploy logged in to jump01.", {ok}, std::nullopt, absent).ok);
+    CHECK(check_fact(idx, r.timeline, "jfiskal and the db: deploy logged in.", {ok}, std::nullopt, absent).ok);  // whole words, 3 letters
+}
