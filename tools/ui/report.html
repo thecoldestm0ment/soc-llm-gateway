@@ -138,6 +138,13 @@ function summaryHtml(s) {
   return h + `</section>`;
 }
 
+// What the steps looked for in vain (investigations): the gateway's own words, from the queries.
+function notFoundHtml(list) {
+  if (!(list || []).length) return "";
+  return `<section class="panel"><h2>Not found</h2><div class="meta">What the steps searched for and the log does not show, written by the gateway from the queries. It covers only these searches, and only what this log records.</div><ul class="claims">` +
+    list.map(n => `<li class="${n.sure ? "" : "bad"}"><span class="badge ${n.sure ? "checked" : "flagged"}">${n.sure ? "no match" : "unclear"}</span> ${esc(n.text)} <span class="meta">(step ${n.step})</span></li>`).join("") + `</ul></section>`;
+}
+
 const rowsTable = rows => `<div class="scroll"><table><tr><th>#</th><th>time</th><th>×</th><th>kind</th><th>what</th><th>events</th></tr>` +
   rows.map(row => `<tr id="row-${row.n}"><td>${row.n}</td><td class="mono" style="white-space:nowrap">${esc(when(row))}</td><td>${row.count}</td>
     <td class="kind k-${esc(row.kind)}">${esc(KIND[row.kind] || row.kind)}</td><td class="mono">${esc(row.text)}</td><td>${events(row.events, row.events_more)}</td></tr>`).join("") + `</table></div>`;
@@ -174,7 +181,8 @@ function stepNote(s) {
   return `${s.total} events` + (s.rows ? `, rows ${refs(Array.from({length: s.rows}, (_, k) => s.first_row + k))}` : "") +
     (s.outside_window ? ` <span class="step-err">outside the investigation window</span>` : "") +
     ((s.dropped || []).length ? ` <span class="step-err">dropped ${esc(s.dropped.map(f => `${f.field} ${f.op} ${f.values.join(", ")}`).join("; "))} (no such field in this log)</span>` : "") +
-    (s.feedback ? `<details class="meta"><summary>told the model each condition's own count</summary><pre>${esc(s.feedback)}</pre></details>` : "");
+    ((s.dropped_values || []).length ? ` <span class="step-err">dropped ${esc(s.dropped_values.map(f => `${f.field} ${f.op} ${f.values.join(", ")}`).join("; "))} (no such value in this log)</span>` : "") +
+    (s.feedback ? `<details class="meta"><summary>told the model about this result</summary><pre>${esc(s.feedback)}</pre></details>` : "");
 }
 
 const STOP = {finish: "the model chose to finish", max_steps: "the step limit was reached", budget: "the result budget was reached",
@@ -192,7 +200,10 @@ function renderInvestigation(j) {
   h += `<section class="panel"><h2>Steps</h2><div class="scroll"><table><tr><th>#</th><th>tool</th><th>why</th><th>query</th><th>result</th></tr>` +
     j.steps.map(s => `<tr><td>${s.n}</td><td class="mono">${esc(s.tool || "?")}${s.field ? " by " + esc(s.field) : ""}</td><td>${esc(s.why)}</td>
       <td class="mono">${esc(describe(s.query))}</td><td>${stepNote(s)}</td></tr>`).join("") + `</table></div></section>`;
-  h += summaryHtml(j.summary);
+  // no rows: the model was not asked, so there is no reply to complain about
+  if (j.evidence.length) h += summaryHtml(j.summary);
+  else h += `<section class="panel"><h2>Findings</h2><div class="meta">The steps returned no evidence rows, so there is nothing to write findings from.</div></section>`;
+  h += notFoundHtml(j.not_found);
   h += `<section class="panel"><h2>Evidence (every row the steps returned)</h2>` + rowsTable(j.evidence) +
     (j.evidence.length ? "" : `<div class="meta">No rows.</div>`) + `</section>`;
   $("out").innerHTML = h;
@@ -205,7 +216,9 @@ function investigationMarkdown(j) {
     `\nThe gateway ran every step and kept the rows it returned as evidence; facts marked "checked" had their IOCs, names, counts, numbers and times matched to the rows they cite.\n`;
   m += `\n## Steps\n\n| # | tool | why | query | result |\n| --- | --- | --- | --- | --- |\n` +
     j.steps.map(s => `| ${s.n} | ${s.tool}${s.field ? " by " + s.field : ""} | ${cell(s.why)} | ${cell(describe(s.query))} | ${cell((s.error ? "refused: " + s.error : s.repeats ? "repeat of " + s.repeats : s.tool === "finish" ? "finished" : s.total + " events, rows " + (s.rows ? s.first_row + "-" + (s.first_row + s.rows - 1) : "none")) + (s.outside_window ? "; outside the investigation window" : ""))} |`).join("\n") + "\n";
-  m += findingsMarkdown(j.summary);
+  m += j.evidence.length ? findingsMarkdown(j.summary) : `\n## Findings\n\nThe steps returned no evidence rows, so there is nothing to write findings from.\n`;
+  if ((j.not_found || []).length) m += `\n## Not found\n\nWhat the steps searched for and the log does not show. It covers only these searches, and only what this log records.\n\n` +
+    j.not_found.map(n => `- ${n.sure ? "[no match]" : "[unclear]"} ${n.text} (step ${n.step})`).join("\n") + "\n";
   m += `\n## Evidence\n\n| # | time | count | kind | what |\n| --- | --- | --- | --- | --- |\n` +
     j.evidence.map(x => `| ${x.n} | ${cell(when(x))} | ${x.count} | ${KIND[x.kind] || x.kind} | ${cell(x.text)} |`).join("\n") + "\n";
   return m;

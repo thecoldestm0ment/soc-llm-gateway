@@ -1,5 +1,9 @@
 // socgw-investigate --log <log> --goals <goals.json> --out <results.jsonl>
 //                   [--llm http://127.0.0.1:8090] [--model-id <id>] [--max-steps N] [--meta <json>]
+//                   [--planner-help all|none|overview,drop_values,count_tops,hints]
+//
+// --planner-help: which parts of PlannerHelp (investigate.hpp) the planner gets; default all.
+// "none" is the M3 loop.
 //
 // M3 Task 6: runs every goal of the goals file on the log, once with the LLM picking each step
 // and, when the goal names a playbook, once with the playbook. One JSON line per run:
@@ -63,6 +67,7 @@ int main(int argc, char** argv) {
     std::string log, goals_path, out_path, recheck_path, llm_url = "http://127.0.0.1:8090", model_id = "unknown",
                                                          meta = "{}";
     int max_steps = 4;
+    socgw::PlannerHelp help;
     for (int i = 1; i + 1 < argc; i += 2) {
         const std::string f = argv[i], v = argv[i + 1];
         if (f == "--log") log = v;
@@ -73,6 +78,15 @@ int main(int argc, char** argv) {
         else if (f == "--model-id") model_id = v;
         else if (f == "--max-steps") max_steps = std::stoi(v);
         else if (f == "--meta") meta = v;
+        else if (f == "--planner-help") {
+            const auto h = socgw::parse_planner_help(v);
+            if (!h) {
+                std::cerr << "socgw-investigate: --planner-help takes all, none, or a list of overview, drop_values, "
+                             "count_tops, hints, not \"" << v << "\"\n";
+                return 2;
+            }
+            help = *h;
+        }
         else {
             std::cerr << "socgw-investigate: unknown option " << f << "\n";
             return 2;
@@ -80,7 +94,7 @@ int main(int argc, char** argv) {
     }
     if (log.empty() || out_path.empty() || (goals_path.empty() == recheck_path.empty())) {
         std::cerr << "usage: socgw-investigate --log <log> --goals <goals.json> --out <results.jsonl> [--llm URL] "
-                     "[--model-id ID] [--max-steps N] [--meta JSON]\n"
+                     "[--model-id ID] [--max-steps N] [--meta JSON] [--planner-help PARTS]\n"
                      "       socgw-investigate --log <log> --recheck <results.jsonl> --out <rechecked.jsonl>\n";
         return 2;
     }
@@ -121,6 +135,7 @@ int main(int argc, char** argv) {
     for (const auto& g : goals) {
         socgw::InvestigateOptions opt;
         opt.max_steps = max_steps;
+        opt.help = help;
         if (const auto w = g.find("window"); w != g.end() && w->is_array() && w->size() == 2)
             opt.window = socgw::TimeRange{(*w)[0].get<std::string>(), (*w)[1].get<std::string>()};
         std::vector<std::string> modes = {"llm"};
@@ -145,7 +160,7 @@ int main(int argc, char** argv) {
             std::cout << model_id << " " << g.at("id").get<std::string>() << " " << inv.mode << ": " << inv.steps.size()
                       << " steps, stop " << inv.stop << ", " << inv.llm_calls << " LLM calls, " << inv.prompt_tokens
                       << " prompt tokens, " << static_cast<long>(inv.total_ms) << " ms, facts " << ok << "/"
-                      << inv.summary.facts.size() << " checked" << (inv.error.empty() ? "" : ", error: " + inv.error)
+                      << inv.summary.facts.size() << " checked, " << inv.not_found.size() << " not found" << (inv.error.empty() ? "" : ", error: " + inv.error)
                       << "\n";
         }
     }

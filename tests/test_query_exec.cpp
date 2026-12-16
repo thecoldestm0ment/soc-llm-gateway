@@ -159,3 +159,24 @@ TEST_CASE("filters_on_fields_the_log_lacks") {
     CHECK(drop_absent_fields(with_time, idx, "q").size() == 1);
     CHECK(with_time.filters.empty());
 }
+
+TEST_CASE("absent_value_is_looked_up_in_fields_too") {
+    // a JSON raw line doubles the path's backslashes; the field holds the path itself
+    Event e = make_event(0, 0, "Nov 20 09:20:01 jump01 sshd[1]: Failed password for root from 10.0.0.1 port 1 ssh2");
+    e.raw = R"({"Image": "C:\\Temp\\a.exe"})";
+    e.fields.emplace_back("process.parent.executable", R"(C:\Temp\a.exe)");
+    const auto idx = Index::build({e});
+    auto dropped = [&](const char* value) {
+        Query q;
+        q.filters = {{"host.name", Op::eq, {"jump01"}}, {"process.executable", Op::eq, {value}}};
+        return drop_absent_values(q, idx, "goal").size();
+    };
+    CHECK(dropped(R"(C:\Temp\a.exe)") == 0);
+    CHECK(dropped(R"(C:\Temp\b.exe)") == 1);
+    // the line says "Failed password": only the field the gateway made from it has "failed_"
+    Query q;
+    q.filters = {{"host.name", Op::eq, {"jump01"}}, {"event.action", Op::prefix, {"failed_"}}};
+    CHECK(drop_absent_values(q, idx, "goal").empty());
+    q.filters[1].values = {"accepted_"};
+    CHECK(drop_absent_values(q, idx, "goal").size() == 1);
+}

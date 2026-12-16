@@ -99,4 +99,22 @@ bool Index::occurs_in_text(std::string_view normalized_value) const {
                        [&](const std::string& line) { return line.find(needle) != std::string::npos; });
 }
 
+bool occurs_as_word(std::string_view text, std::string_view value) {
+    if (value.empty()) return false;
+    auto word = [](char c) { return std::isalnum(static_cast<unsigned char>(c)) || c == '_'; };
+    for (size_t at = text.find(value); at != std::string_view::npos; at = text.find(value, at + 1)) {
+        const size_t end = at + value.size();
+        const bool before = at == 0 || !word(text[at - 1]) || !word(value.front());
+        const bool after = end == text.size() || !word(text[end]) || !word(value.back());
+        if (before && after) return true;
+    }
+    return false;
+}
+
+bool Index::occurs_as_word(std::string_view value) const {
+    const std::string needle = lowercase(value);
+    return std::any_of(lower_raw_.begin(), lower_raw_.end(),
+                       [&](const std::string& line) { return socgw::occurs_as_word(line, needle); });
+}
+
 }  // namespace socgw

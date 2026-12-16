@@ -19,6 +19,11 @@ namespace socgw {
 // are stored and compared in lowercase.
 bool is_ioc_field(std::string_view field);
 
+// True if `value` occurs in `text` without cutting a word (letters, digits, "_"): "4688" does not
+// occur in "port 46881", "c:\temp\" does in "c:\temp\a.exe". Both as written (lowercase them to
+// ignore case).
+bool occurs_as_word(std::string_view text, std::string_view value);
+
 // An IOC value bound to one field of one event.
 struct IocRef {
     uint32_t event_id;
@@ -54,6 +59,9 @@ public:
     // True if `normalized_value` occurs anywhere in a raw line, case-insensitively, including
     // lines that did not parse. For values not bound to a field (a hex inside a CommandLine).
     bool occurs_in_text(std::string_view normalized_value) const;
+
+    // The same, but only as a whole word (socgw::occurs_as_word).
+    bool occurs_as_word(std::string_view value) const;
 
 private:
     // Transparent hash: lookups by string_view without building a std::string key.

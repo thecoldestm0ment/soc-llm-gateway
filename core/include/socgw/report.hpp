@@ -147,6 +147,10 @@ struct SummaryOptions {
 Fact check_fact(const Index& idx, std::span<const EvidenceRow> rows, std::string text, std::vector<size_t> cited,
                 std::optional<int64_t> count);
 
+// `text` with the tags of the prompts' data blocks (<rows>, <results>, <not_found>) escaped, so that
+// log text inside a block cannot close or open one.
+std::string escape_block_tags(std::string text);
+
 // The rows as the prompt shows them: "[R#n] first~last xcount kind: text", the block's own tags
 // escaped (n from `first_number`). As many as fit in max_chars; `given` is how many.
 std::string render_rows(std::span<const EvidenceRow> rows, size_t max_chars, size_t& given, size_t first_number = 1);

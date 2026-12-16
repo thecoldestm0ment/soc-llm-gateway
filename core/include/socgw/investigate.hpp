@@ -43,6 +43,18 @@ ToolCall parse_tool_call(const nlohmann::json& j, const std::optional<TimeRange>
 // What llama-server constrains the planner's reply to.
 const nlohmann::json& tool_call_schema();
 
+// What the loop adds to keep the planner from wasting steps (M4; the failures are the M3 runs').
+// Each part can be switched off, to measure it.
+struct PlannerHelp {
+    bool overview = true;     // the goal message lists the window's hosts, event codes and sshd actions
+    bool drop_values = true;  // a condition on a value the log and the goal lack is dropped (drop_absent_values)
+    bool count_tops = true;   // count also names the most frequent hosts, addresses, users and programs
+    bool hints = true;        // says why a group_by has no rows and which values of an "in" match nothing;
+                              // eq / ne with several values is read as in / not_in
+};
+// "all", "none", or names separated by commas, e.g. "overview,hints". nullopt for anything else.
+std::optional<PlannerHelp> parse_planner_help(std::string_view s);
+
 struct Step {
     ToolCall call;        // as parsed (tool empty when the reply was refused)
     std::string reply;    // the model's reply (playbook: the call as JSON)
@@ -53,10 +65,21 @@ struct Step {
     size_t rows = 0;
     bool outside_window = false;  // the call wrote its own time, reaching outside the investigation window
     std::vector<Filter> dropped;  // filters on fields the log lacks, not written in the goal (drop_absent_fields)
-    std::string feedback;         // the call selected nothing: each condition's own count (zero_result_feedback)
+    std::vector<Filter> dropped_values;  // filters on values found nowhere in the log or the goal (drop_absent_values)
+    std::string feedback;         // the call selected nothing: each condition's own count (zero_result_feedback);
+                                  // or why a group_by has no rows, or which values of an "in" match nothing
     double llm_ms = 0, tool_ms = 0;
     double prompt_ms = 0, predicted_ms = 0;  // llama-server's prefill and decode times (0 if absent)
     int prompt_tokens = 0, completion_tokens = 0;
+};
+
+// Something a step looked for and the log did not give: written by the gateway from the step's query,
+// not by the LLM. A search that matches nothing is an answer, and the evidence rows cannot show it.
+struct NotFound {
+    size_t step = 0;    // 1-based
+    std::string text;
+    bool sure = false;  // false: the value is in the log after all, or the log has no such field, so
+                        // the search does not show that the thing is absent
 };
 
 struct InvestigateOptions {
@@ -67,15 +90,18 @@ struct InvestigateOptions {
     std::chrono::milliseconds timeout{60000};
     std::optional<TimeRange> window;  // calls without a time get it
     bool summarize = true;            // write the checked findings at the end
+    PlannerHelp help;
     SummaryOptions summary;
 };
 
 struct Investigation {
     std::string goal;
     std::string mode;  // "llm" | "playbook:<name>"
+    PlannerHelp help;  // as the run had it (recheck rebuilds the rows the same way)
     std::vector<Step> steps;
     std::vector<EvidenceRow> evidence;  // every row the calls returned, numbered from 1 in order
-    ReportSummary summary;
+    std::vector<NotFound> not_found;    // what the steps looked for in vain, each once
+    ReportSummary summary;              // not asked for when there are no evidence rows
     // Why the loop ended. It says nothing about whether the incident was found: "finish" is the
     // model's own judgment, and max_steps, budget and llm_error leave a partial investigation.
     std::string stop;   // finish | max_steps | budget | llm_error | playbook_done

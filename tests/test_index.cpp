@@ -78,3 +78,18 @@ TEST_CASE("unparsed_lines_are_searchable_as_text") {
     CHECK(idx.occurs_in_text(fx::lower(fx::SHA256_B)));
     CHECK(idx.event(0).raw == "ss=1 cut " + fx::SHA256_B);
 }
+
+TEST_CASE("occurs_as_word_needs_word_ends") {
+    std::vector<Event> e;
+    e.push_back(make_event(0, 0, "Nov 20 09:20:01 jump01 sshd[1]: Failed password for root from 10.0.0.1 port 46881 ssh2"));
+    const auto idx = Index::build(std::move(e));
+    CHECK(idx.occurs_in_text("4688"));  // inside the port
+    CHECK_FALSE(idx.occurs_as_word("4688"));
+    CHECK(idx.occurs_as_word("46881"));
+    CHECK(idx.occurs_as_word("JUMP01"));
+    CHECK_FALSE(idx.occurs_as_word(""));
+    // an end of the value that is not a letter or digit is its own word end
+    CHECK(occurs_as_word(R"(c:\temp\a.exe)", R"(c:\temp\)"));
+    CHECK(occurs_as_word("10.10.20.57", "10.10.20."));
+    CHECK_FALSE(occurs_as_word("10.10.20.57", "10.10.20.5"));
+}

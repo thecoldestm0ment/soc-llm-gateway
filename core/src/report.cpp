@@ -610,16 +610,20 @@ Fact check_fact(const Index& idx, std::span<const EvidenceRow> rows, std::string
     return f;
 }
 
+std::string escape_block_tags(std::string text) {
+    for (const char* tag : {"</rows>", "<rows>", "</results>", "<results>", "</not_found>", "<not_found>"}) {
+        std::string escaped(tag);
+        escaped.insert(1, "\\");  // "<\/rows>", "<\rows>": no longer the block's own tags
+        replace_all(text, tag, escaped);
+    }
+    return text;
+}
+
 std::string render_rows(std::span<const EvidenceRow> rows, size_t max_chars, size_t& given, size_t first_number) {
     given = 0;
     std::string block;
     for (const auto& r : rows) {
-        std::string text = r.text;
-        for (const char* tag : {"</rows>", "<rows>", "</results>", "<results>"}) {
-            std::string escaped(tag);
-            escaped.insert(1, "\\");  // "<\/rows>", "<\rows>": no longer the block's own tags
-            replace_all(text, tag, escaped);
-        }
+        const std::string text = escape_block_tags(r.text);
         std::string when = r.first ? short_time(*r.first) : "?";
         if (r.last && r.first && compare(*r.first, *r.last) != 0) when += "~" + short_time(*r.last);
         std::string line = "[R#" + std::to_string(first_number + given) + "] " + when + " x" + std::to_string(r.count) +

@@ -161,31 +161,31 @@ QueryResult run_query(const Index& idx, const Query& q) {
     return out;
 }
 
+namespace {
+
+// One of the filter's values is in `low_text` (lowercase) as a whole word.
+bool any_written(std::string_view low_text, const Filter& f) {
+    return std::any_of(f.values.begin(), f.values.end(),
+                       [&](const std::string& v) { return occurs_as_word(low_text, lowercase(v)); });
+}
+
+// Moves the marked filters out of the query.
+std::vector<Filter> take_filters(Query& q, const std::vector<bool>& marked) {
+    std::vector<Filter> keep, taken;
+    for (size_t i = 0; i < q.filters.size(); ++i) (marked[i] ? taken : keep).push_back(std::move(q.filters[i]));
+    q.filters = std::move(keep);
+    return taken;
+}
+
+}  // namespace
+
 std::vector<Filter> drop_absent_fields(Query& q, const Index& idx, std::string_view text) {
     const std::string low = lowercase(text);
-    auto word = [](char c) { return std::isalnum(static_cast<unsigned char>(c)) || c == '_'; };
-    auto written = [&](const std::string& value) {
-        const std::string v = lowercase(value);
-        if (v.empty()) return false;
-        for (size_t at = low.find(v); at != std::string::npos; at = low.find(v, at + 1)) {
-            const bool before = at == 0 || !word(low[at - 1]);
-            const bool after = at + v.size() == low.size() || !word(low[at + v.size()]);
-            if (before && after) return true;
-        }
-        return false;
-    };
-    std::vector<bool> drop(q.filters.size(), false);
-    size_t dropping = 0;
-    for (size_t i = 0; i < q.filters.size(); ++i) {
-        const Filter& f = q.filters[i];
-        drop[i] = idx.events_with(f.field) == 0 && std::none_of(f.values.begin(), f.values.end(), written);
-        dropping += drop[i];
-    }
-    std::vector<Filter> keep, dropped;
-    if (dropping == 0 || (dropping == q.filters.size() && !q.time)) return dropped;
-    for (size_t i = 0; i < q.filters.size(); ++i) (drop[i] ? dropped : keep).push_back(std::move(q.filters[i]));
-    q.filters = std::move(keep);
-    return dropped;
+    std::vector<bool> drop;
+    for (const Filter& f : q.filters)
+        drop.push_back(idx.events_with(f.field) == 0 && !any_written(low, f));
+    if (std::find(drop.begin(), drop.end(), false) == drop.end() && !q.time) return {};
+    return take_filters(q, drop);
 }
 
 namespace {
@@ -233,6 +233,34 @@ std::vector<ValueSite> find_value_sites(const Index& idx, std::string_view value
                      [](const ValueSite& a, const ValueSite& b) { return a.events > b.events; });
     if (sites.size() > max_sites) sites.resize(max_sites);
     return sites;
+}
+
+bool looks_up_values(const Filter& f) {
+    return (f.op == Op::eq || f.op == Op::in || f.op == Op::prefix || f.op == Op::contains) && !is_time_field(f.field);
+}
+
+bool value_in_log(const Index& idx, const Filter& f, std::string_view value) {
+    // The fields, then the raw lines (some have no fields). A raw line alone is not enough: the
+    // gateway names an action "accepted_password" where the line says "Accepted password", and JSON
+    // escapes a path's backslashes.
+    const std::string v = lowercase(value);
+    const bool word = f.op == Op::eq || f.op == Op::in;
+    for (const Event& e : idx.events())
+        for (const auto& field : e.fields) {
+            const std::string held = lowercase(field.second);
+            if (word ? occurs_as_word(held, v) : held.find(v) != std::string::npos) return true;
+        }
+    return word ? idx.occurs_as_word(v) : idx.occurs_in_text(v);
+}
+
+std::vector<Filter> drop_absent_values(Query& q, const Index& idx, std::string_view text) {
+    const std::string low = lowercase(text);
+    std::vector<bool> drop;
+    for (const Filter& f : q.filters)
+        drop.push_back(looks_up_values(f) && !any_written(low, f) &&
+                       std::none_of(f.values.begin(), f.values.end(), [&](const auto& v) { return value_in_log(idx, f, v); }));
+    if (std::find(drop.begin(), drop.end(), false) == drop.end()) return {};
+    return take_filters(q, drop);
 }
 
 QueryCheck check_filters(const Index& idx, const Query& q) {

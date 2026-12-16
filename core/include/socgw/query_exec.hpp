@@ -37,6 +37,19 @@ QueryResult run_query(const Index& idx, const Query& q);
 // Nothing is dropped if that would leave no filter and no time. Returns the dropped filters.
 std::vector<Filter> drop_absent_fields(Query& q, const Index& idx, std::string_view text);
 
+// The same for values (M3.3: Llama asked an sshd server for Windows event code 4688 three times and
+// spent its calls on empty results). An eq, in, prefix or contains filter is dropped when none of
+// its values is anywhere in the log, in any field or inside a longer text, nor written in `text`.
+// A value the log holds elsewhere stays: the zero-result feedback says where it is. Time fields
+// stay. Nothing is dropped if that would leave no filter: a time range alone is another question.
+std::vector<Filter> drop_absent_values(Query& q, const Index& idx, std::string_view text);
+
+// eq, in, prefix or contains on a field that is no time: a filter whose values can be looked up in the log.
+bool looks_up_values(const Filter& f);
+// `value` is somewhere in the log, in any field or raw line, ignoring case: as a whole word for an
+// eq / in filter, as a part of a text for prefix / contains.
+bool value_in_log(const Index& idx, const Filter& f, std::string_view value);
+
 // Why a query found nothing, for the planner's retry (M2.2: an 8B planner put user names in
 // process.name, and a retry that only restated the prompt's rules fixed none of 192 such queries).
 
