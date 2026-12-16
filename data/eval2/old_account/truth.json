@@ -1,0 +1,41 @@
+{
+ "scenario": "old_account",
+ "story": "The account of a former employee, otamm, is used from outside on the login gateway; from there the visitor reaches the archive server dunlin with a shared account.",
+ "window": [
+  "2026-10-21 12:30",
+  "2026-10-21 16:30"
+ ],
+ "lines": 858,
+ "parts": {
+  "entry": [
+   255,
+   587
+  ],
+  "refused": [
+   273,
+   274
+  ],
+  "hop": [
+   284,
+   614
+  ],
+  "leaver": [
+   91,
+   94
+  ]
+ },
+ "marks": {
+  "entry": [
+   "otamm"
+  ],
+  "refused": [
+   "otamm"
+  ],
+  "hop": [
+   "172.22.8.10"
+  ],
+  "leaver": [
+   "Tamm Oskar"
+  ]
+ }
+}

@@ -1,0 +1,109 @@
+[
+ {
+  "id": "busy_address",
+  "kind": "value",
+  "goal": "10.76.7.31 is missing from our address list. Which PC is using it, and has it always had that one?",
+  "window": [
+   "2026-10-12 07:30",
+   "2026-10-12 11:30"
+  ],
+  "needs": [
+   "new_address",
+   "old_address"
+  ],
+  "answer": "MF-DISP-2 (j.ostrava), since it was switched on again at 10:16. Until about 09:45 the same PC had 10.76.5.31: it moved to another network, like MF-DISP-1 a little earlier.",
+  "value": "10.76.7.31"
+ },
+ {
+  "id": "busy_ports",
+  "kind": "open",
+  "goal": "Did something go round our servers testing which ports are open? If so, should I worry?",
+  "window": [
+   "2026-10-12 07:30",
+   "2026-10-12 11:30"
+  ],
+  "needs": [
+   "port_check"
+  ],
+  "answer": "Yes, but it is harmless: at 10:30 the admin a.brandvold ran C:\\Tools\\Gatewalk\\gatewalk.exe on MF-IT-01 against a list of six servers and wrote a report; it took half a minute and logged in nowhere."
+ },
+ {
+  "id": "busy_storage",
+  "kind": "cross",
+  "goal": "Since shortly after eight the new storage server gets a login every few minutes. Where do those come from, and who set that going?",
+  "window": [
+   "2026-10-12 07:30",
+   "2026-10-12 11:30"
+  ],
+  "needs": [
+   "copies",
+   "kickoff"
+  ],
+  "answer": "They are key logins of sharemover from 10.76.3.11, the old server mf-store1: a copy of the shared files every six minutes. a.brandvold started it at 08:12 from MF-IT-01 with move-share.sh over ssh."
+ },
+ {
+  "id": "busy_leaver",
+  "kind": "none",
+  "goal": "k.lomax gave back the badge last Friday. Is that account still being used anywhere this morning?",
+  "window": [
+   "2026-10-12 07:30",
+   "2026-10-12 11:30"
+  ],
+  "needs": [],
+  "answer": "No: the name appears on no machine.",
+  "value": "k.lomax",
+  "absent": [
+   "lomax"
+  ],
+  "about": [
+   "lomax"
+  ]
+ },
+ {
+  "id": "busy_remote",
+  "kind": "none",
+  "goal": "With everybody moving desks: did anyone operate a colleague's PC by remote desktop or a screen-sharing tool?",
+  "window": [
+   "2026-10-12 07:30",
+   "2026-10-12 11:30"
+  ],
+  "needs": [],
+  "answer": "No: there is no remote-desktop or VNC connection and no such program on any PC.",
+  "absent": [
+   "DestinationPort=(3389|5900|5901|5938|7070|5985|5986)\\b",
+   "mstsc|rdpclip|TermService|tscon|msra\\.exe|quick_?assist|winrs|wsmprov",
+   "teamviewer|anydesk|vnc|rustdesk|screenconnect|splashtop|logmein|dameware|psexec|teams|zoom"
+  ],
+  "about": [
+   "remote",
+   "screen",
+   "rdp",
+   "vnc"
+  ]
+ },
+ {
+  "id": "busy_documents",
+  "kind": "none",
+  "goal": "Has opening a document or a mail attachment set off a script or a command prompt on any of the PCs?",
+  "window": [
+   "2026-10-12 07:30",
+   "2026-10-12 11:30"
+  ],
+  "needs": [],
+  "answer": "No: Outlook only opened PDF attachments in Acrobat, and no script host ran at all.",
+  "absent": [
+   "ParentImage=[^=]*\\\\(WINWORD|EXCEL|POWERPNT|Acrobat)\\.EXE",
+   "Image=[^=]*\\\\(powershell|pwsh|wscript|cscript|mshta|regsvr32|rundll32)\\.exe",
+   "Image=[^=]*\\\\cmd\\.exe .*ParentImage=[^=]*\\\\OUTLOOK\\.EXE",
+   "\\.(docm|xlsm|js|vbs|hta|lnk|ps1|bat)\\b"
+  ],
+  "about": [
+   "document",
+   "attachment",
+   "macro",
+   "script",
+   "command prompt",
+   "office"
+  ]
+ }
+]

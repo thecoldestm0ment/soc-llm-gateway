@@ -1,0 +1,91 @@
+[
+ {
+  "id": "contractor_origin",
+  "kind": "value",
+  "goal": "Where did ext-otamm connect from today? I want to know if it was the same person all along.",
+  "window": [
+   "2026-10-06 15:30",
+   "2026-10-06 20:00"
+  ],
+  "needs": [
+   "usual_logins",
+   "entry"
+  ],
+  "answer": "Until 17:26 from 198.51.100.14 (two sessions on bc-gate, 15:34 and 16:48); at 18:47 from 203.0.113.19, with the right password at the first try. The second address does not fit: probably somebody else with his password.",
+  "value": "ext-otamm"
+ },
+ {
+  "id": "contractor_dump",
+  "kind": "value",
+  "goal": "erp_customers_1006.sql.gz was found in a user's profile. How did it get there, and did it go any further?",
+  "window": [
+   "2026-10-06 15:30",
+   "2026-10-06 20:00"
+  ],
+  "needs": [
+   "fetch",
+   "upload"
+  ],
+  "answer": "On BC-MGMT-01 at 19:19 ext-otamm copied it with scp.exe from the ERP server 10.60.2.31 (/var/backups/erp) into his Documents, and at 19:26 uploaded it with curl.exe to 203.0.113.27 on port 443.",
+  "value": "erp_customers_1006.sql.gz"
+ },
+ {
+  "id": "contractor_lookups",
+  "kind": "open",
+  "goal": "Did anybody try to find out who our administrators are?",
+  "window": [
+   "2026-10-06 15:30",
+   "2026-10-06 20:00"
+  ],
+  "needs": [
+   "lookups"
+  ],
+  "answer": "Yes: ext-otamm on BC-MGMT-01, 19:09: net group \"Domain Admins\" /domain (and whoami /groups, nltest /dclist)."
+ },
+ {
+  "id": "contractor_refused",
+  "kind": "open",
+  "goal": "Is there a server that kept someone out this evening? Who was it, and from where?",
+  "window": [
+   "2026-10-06 15:30",
+   "2026-10-06 20:00"
+  ],
+  "needs": [
+   "refused"
+  ],
+  "answer": "bc-pay refused ext-otamm three times at 18:50 (no such user there); the attempts came from 10.60.2.10, the gateway bc-gate."
+ },
+ {
+  "id": "contractor_reach",
+  "kind": "cross",
+  "goal": "An outsider got in through the gateway at around a quarter to seven. Trace how far they came: which machines behind it did they actually get on to?",
+  "window": [
+   "2026-10-06 15:30",
+   "2026-10-06 20:00"
+  ],
+  "needs": [
+   "erp_login",
+   "desktop"
+  ],
+  "answer": "From bc-gate (ext-otamm, 203.0.113.19, 18:47) to the ERP server bc-erp at 18:53, and to a desktop on the Windows server BC-MGMT-01 at 19:06, from which bc-erp was used again at 19:19. The payroll server bc-pay refused them."
+ },
+ {
+  "id": "contractor_tip",
+  "kind": "none",
+  "goal": "A partner company warns us about 203.0.113.91. Any contact with it on our side?",
+  "window": [
+   "2026-10-06 15:30",
+   "2026-10-06 20:00"
+  ],
+  "needs": [],
+  "answer": "No: the address appears nowhere between 15:30 and 20:00.",
+  "value": "203.0.113.91",
+  "absent": [
+   "203\\.0\\.113\\.91(?!\\d)"
+  ],
+  "about": [
+   "203.0.113.91",
+   "partner"
+  ]
+ }
+]

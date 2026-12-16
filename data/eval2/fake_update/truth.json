@@ -1,0 +1,87 @@
+{
+ "scenario": "fake_update",
+ "story": "A web page gets a clerk to open a false browser update; the script fetches TouchpadHelper.exe, which starts itself at sign-in, reports outside and tries the shop server's SSH port.",
+ "window": [
+  "2026-10-23 08:00",
+  "2026-10-23 12:00"
+ ],
+ "lines": 807,
+ "parts": {
+  "run": [
+   331
+  ],
+  "fetch": [
+   336,
+   337
+  ],
+  "drop": [
+   338,
+   339
+  ],
+  "settle": [
+   343
+  ],
+  "beacon": [
+   347,
+   370,
+   390,
+   416,
+   439,
+   460,
+   478,
+   499,
+   517,
+   547,
+   566,
+   591,
+   607,
+   634,
+   655,
+   677,
+   696,
+   724,
+   747,
+   774,
+   796
+  ],
+  "knock": [
+   560,
+   590,
+   619,
+   648,
+   673,
+   702
+  ],
+  "knocker": [
+   559,
+   589,
+   618,
+   647,
+   672,
+   701
+  ]
+ },
+ "marks": {
+  "run": [
+   "Browser_Update_131.0.js"
+  ],
+  "fetch": [
+   "203.0.113.210"
+  ],
+  "drop": [
+   "TouchpadHelper.exe"
+  ],
+  "settle": [
+   "TouchpadHelper"
+  ],
+  "beacon": [
+   "TouchpadHelper.exe"
+  ],
+  "knock": [
+   "172.24.3.41"
+  ],
+  "knocker": [
+   "TouchpadHelper.exe"
+  ]
+ }
+}

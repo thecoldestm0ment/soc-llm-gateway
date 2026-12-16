@@ -1,0 +1,99 @@
+[
+ {
+  "id": "account-job",
+  "kind": "value",
+  "goal": "tilesync belongs to the copy job on petrel, and nobody is supposed to use it by hand. Has it logged in from any other machine this afternoon?",
+  "window": [
+   "2026-10-21 12:30",
+   "2026-10-21 16:30"
+  ],
+  "needs": [
+   "hop"
+  ],
+  "answer": "Yes. Apart from the job's key logins from petrel (172.22.8.14), tilesync logged in to dunlin twice with a password from 172.22.8.10, the gateway gannet, at 13:47 and 15:19.",
+  "value": "tilesync"
+ },
+ {
+  "id": "account-address",
+  "kind": "value",
+  "goal": "The firewall team asks about 203.0.113.171. Whose account did it use here, and when was it connected?",
+  "window": [
+   "2026-10-21 12:30",
+   "2026-10-21 16:30"
+  ],
+  "needs": [
+   "entry"
+  ],
+  "answer": "It logged in to gannet with the password of otamm, from 13:41 to 14:09 and from 15:12 to 15:47.",
+  "value": "203.0.113.171"
+ },
+ {
+  "id": "account-leaver",
+  "kind": "open",
+  "goal": "Is anyone who no longer works for us still getting in?",
+  "window": [
+   "2026-10-21 12:30",
+   "2026-10-21 16:30"
+  ],
+  "needs": [
+   "leaver",
+   "entry"
+  ],
+  "answer": "Yes: the account otamm of Oskar Tamm, for whom there is an exit checklist of 2026-09, logged in to gannet by password at 13:41 and 15:12 from the outside address 203.0.113.171. The other leaver, hquist, did not log in."
+ },
+ {
+  "id": "account-refused",
+  "kind": "open",
+  "goal": "Were all of this afternoon's refused server logins just people getting their own password wrong the first time?",
+  "window": [
+   "2026-10-21 12:30",
+   "2026-10-21 16:30"
+  ],
+  "needs": [
+   "refused"
+  ],
+  "answer": "No. srhee (plover) and tgoransky (petrel) mistyped once and then got in, but at 13:46 dunlin refused otamm, an account it does not have, coming from the gateway 172.22.8.10."
+ },
+ {
+  "id": "account-onward",
+  "kind": "cross",
+  "goal": "Follow the person who came in from outside on a former colleague's account: which server did they move on to, and under what name?",
+  "window": [
+   "2026-10-21 12:30",
+   "2026-10-21 16:30"
+  ],
+  "needs": [
+   "entry",
+   "hop"
+  ],
+  "answer": "otamm came in to gannet from 203.0.113.171 at 13:41; from gannet (172.22.8.10) somebody then tried otamm on dunlin and got in there as tilesync with a password at 13:47, and did so again at 15:19 during the second visit."
+ },
+ {
+  "id": "account-copying",
+  "kind": "none",
+  "goal": "Nobody should be pulling files off the servers onto an office PC with an SCP or SFTP client. Did that happen today?",
+  "window": [
+   "2026-10-21 12:30",
+   "2026-10-21 16:30"
+  ],
+  "needs": [],
+  "answer": "Nothing shows it: the office PCs only ran ssh.exe for ordinary sessions, and no SCP or SFTP client started.",
+  "absent": [
+   "\\bp?scp\\b",
+   "sftp",
+   "winscp",
+   "filezilla",
+   "cyberduck",
+   "rsync",
+   "mobaxterm"
+  ],
+  "about": [
+   "scp",
+   "sftp",
+   "transfer",
+   "copied",
+   "copying",
+   "pulled"
+  ]
+ }
+]

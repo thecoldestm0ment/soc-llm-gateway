@@ -501,3 +501,31 @@ injection, time, report and investigation. Code versions of the GPU runs: M2.2, 
   the models do with the free call needs a GPU run. `--planner-help none` is still the M3 loop.
 - **Limits.** `search` and `count` on a host alone still run: their rows say more than the overview does. The other
   three of the five worse reports have other causes.
+
+## 28. The second GPU comparison: 48 new goals, the help before and after decisions 25 to 27 (M4)
+
+- **Problem.** Decisions 25 to 27 were made from the results on `data/eval`, so a better result there would prove
+  little. That set was also small: 7 goals better and 3 worse over both models (p = 0.34) settled nothing.
+- **Decision.** `data/eval2`: eight new synthetic logs with six goals each, written by two separate agents
+  (`tools/make_eval_logs_b.py`, `tools/make_eval_logs_c.py`) under the rules of decision 23. They were told which
+  stories and names were used before, not how the assistant works or failed. Six logs hold an incident; on `busy_day`
+  and `night_shift` nothing bad happens. 14 goals start from a value, 14 are open, 8 need two or more hosts, and
+  the answer to 12 is "none". The other 36 need 55 parts.
+- **Settings** (`tools/run_eval.sh`): `none` (the M3 loop), `before` (`overview`, `drop_values`, `count_tops` and
+  `hints`, the full help of the first comparison) and `all` (with `file_names` and `skip_known`). The checks of
+  findings (decisions 24 and 26) are the same in all three.
+- **Measures, fixed before any model ran on these goals.**
+  - Main: needed parts shown, `before` against `all`, goal by goal, with the exact sign test of decision 23. Then
+    `none` against `all`.
+  - The 12 "none" goals are read without knowing the model or the setting. Counted: reports that claim the thing
+    happened, and reports that do not say "none".
+- **Checked before the run.**
+  - The answers agree with the raw lines, read by separate code. No host and no goal id is in two of the 12 logs.
+  - Reference calls written after the goals show all 55 parts in at most 4 calls per goal under each setting.
+  - The whole run was rehearsed with a stand-in server: 288 investigations, two at a time.
+  - One mark was shortened (`move-share.sh` to `move-share`): a timeline row cuts that command line two
+    characters before its end, so a model that saw the script would not have been credited.
+- **Limits.**
+  - Without a goal that gets worse, at least 6 must get better for p < 0.05; with 4 worse, 13 must.
+  - Two models on the same 36 goals are not 72 independent samples.
+  - The goals, and the reference calls that check them, were written by models of one family.

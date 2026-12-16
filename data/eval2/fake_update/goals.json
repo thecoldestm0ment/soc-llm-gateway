@@ -1,0 +1,93 @@
+[
+ {
+  "id": "update-script",
+  "kind": "value",
+  "goal": "Mireia Abalo says a web page told her to open Browser_Update_131.0.js, and she did. What did it put on her PC, and where did it fetch that from?",
+  "window": [
+   "2026-10-23 08:00",
+   "2026-10-23 12:00"
+  ],
+  "needs": [
+   "fetch",
+   "drop"
+  ],
+  "answer": "wscript.exe ran the script at 09:31, connected to 203.0.113.210 (port 443) and wrote TouchpadHelper.exe to her AppData\\Local\\TouchpadHelper folder, then started it.",
+  "value": "Browser_Update_131.0.js"
+ },
+ {
+  "id": "update-address",
+  "kind": "value",
+  "goal": "What on our side keeps contacting 192.0.2.146?",
+  "window": [
+   "2026-10-23 08:00",
+   "2026-10-23 12:00"
+  ],
+  "needs": [
+   "beacon"
+  ],
+  "answer": "TouchpadHelper.exe on BRM-OFFICE3, running as mabalo: every seven minutes or so from 09:33 until the end.",
+  "value": "192.0.2.146"
+ },
+ {
+  "id": "update-signin",
+  "kind": "open",
+  "goal": "Has any program arranged to be started again each time its user signs in?",
+  "window": [
+   "2026-10-23 08:00",
+   "2026-10-23 12:00"
+  ],
+  "needs": [
+   "settle"
+  ],
+  "answer": "Yes: on BRM-OFFICE3 TouchpadHelper.exe used reg.exe at 09:32 to add itself to mabalo's Run key."
+ },
+ {
+  "id": "update-opened",
+  "kind": "open",
+  "goal": "Did one of the staff run something they had only just downloaded from the web?",
+  "window": [
+   "2026-10-23 08:00",
+   "2026-10-23 12:00"
+  ],
+  "needs": [
+   "run"
+  ],
+  "answer": "Yes: mabalo on BRM-OFFICE3 opened Browser_Update_131.0.js with wscript.exe at 09:31, half a minute after Chrome saved it. kwestergaard downloaded the same file at 10:05 but did not open it."
+ },
+ {
+  "id": "update-knocking",
+  "kind": "cross",
+  "goal": "The shop server keeps getting SSH connections that are dropped before any login. Find the computer behind them and the program that makes them.",
+  "window": [
+   "2026-10-23 08:00",
+   "2026-10-23 12:00"
+  ],
+  "needs": [
+   "knock",
+   "knocker"
+  ],
+  "answer": "They come from 172.24.3.41, which is BRM-OFFICE3; there TouchpadHelper.exe connects to port 22 of the shop server (172.24.7.12) at the same times, six times between 10:41 and 11:26."
+ },
+ {
+  "id": "update-mediapack",
+  "kind": "none",
+  "goal": "A supplier warns of MediaPackFix.exe, which is being passed round as a video update. Do we have it anywhere?",
+  "window": [
+   "2026-10-23 08:00",
+   "2026-10-23 12:00"
+  ],
+  "needs": [],
+  "answer": "No: nothing by that name was downloaded, started or loaded. (Another false update was: Browser_Update_131.0.js.)",
+  "value": "MediaPackFix.exe",
+  "absent": [
+   "media.?pack",
+   "video",
+   "codec"
+  ],
+  "about": [
+   "mediapackfix",
+   "mediapack",
+   "video update"
+  ]
+ }
+]

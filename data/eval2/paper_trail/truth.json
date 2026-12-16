@@ -1,0 +1,136 @@
+{
+ "scenario": "paper_trail",
+ "story": "r.haddix of sales copies hull drawings (OB-FS-01) and mould files (ob-vault) to OB-SALES-03, packs them as regatta_photos.7z, uploads that with a private sync program to 203.0.113.70, and deletes the copies.",
+ "window": [
+  "2026-10-14 12:30",
+  "2026-10-14 17:00"
+ ],
+ "lines": 793,
+ "parts": {
+  "hull_copy": [
+   134,
+   136,
+   138,
+   140,
+   143,
+   145,
+   147,
+   149,
+   151
+  ],
+  "archive_login": [
+   211
+  ],
+  "mould_copy": [
+   204,
+   212,
+   216,
+   219,
+   220,
+   221
+  ],
+  "packing": [
+   277
+  ],
+  "install": [
+   313,
+   318,
+   319,
+   320,
+   321,
+   322
+  ],
+  "sync": [
+   324,
+   367,
+   369,
+   370,
+   372,
+   375,
+   377,
+   380,
+   383,
+   385,
+   391,
+   393,
+   394,
+   397,
+   400,
+   407,
+   411,
+   412,
+   419,
+   421,
+   424,
+   427,
+   429,
+   432,
+   436,
+   438,
+   442,
+   444,
+   445,
+   451,
+   454,
+   458,
+   460,
+   462,
+   466,
+   467,
+   471,
+   473,
+   482,
+   483,
+   489,
+   491,
+   494,
+   501,
+   514,
+   535,
+   554,
+   571,
+   589,
+   601,
+   620,
+   646,
+   658,
+   670,
+   689,
+   701
+  ],
+  "cleanup": [
+   506,
+   510,
+   512
+  ]
+ },
+ "marks": {
+  "hull_copy": [
+   "Design\\Hulls",
+   "mixtapes\\hulls"
+  ],
+  "archive_login": [
+   "rhaddix",
+   "10.70.12.33"
+  ],
+  "mould_copy": [
+   "/srv/moulds",
+   "scp.exe"
+  ],
+  "packing": [
+   "7z.exe"
+  ],
+  "install": [
+   "ParcelNestSetup.exe"
+  ],
+  "sync": [
+   "parcelnest.exe",
+   "203.0.113.70"
+  ],
+  "cleanup": [
+   "rmdir",
+   "del /q",
+   "Clear-RecycleBin"
+  ]
+ }
+}

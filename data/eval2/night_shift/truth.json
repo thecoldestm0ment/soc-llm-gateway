@@ -1,0 +1,53 @@
+{
+ "scenario": "night_shift",
+ "story": "A maintenance evening with nothing bad in it: backups, patches and restarts, monitoring logins, the on-call developer from home, and one person working late.",
+ "window": [
+  "2026-10-29 18:30",
+  "2026-10-29 23:00"
+ ],
+ "lines": 930,
+ "parts": {
+  "patch": [
+   539,
+   545
+  ],
+  "restart": [
+   596
+  ],
+  "late": [
+   529,
+   570,
+   704,
+   816
+  ],
+  "backup_db": [
+   57
+  ],
+  "backup_web": [
+   189
+  ],
+  "backup_git": [
+   285
+  ]
+ },
+ "marks": {
+  "patch": [
+   "kb5999412"
+  ],
+  "restart": [
+   "shutdown.exe"
+  ],
+  "late": [
+   "gpellerin"
+  ],
+  "backup_db": [
+   "backup-ro"
+  ],
+  "backup_web": [
+   "backup-ro"
+  ],
+  "backup_git": [
+   "backup-ro"
+  ]
+ }
+}

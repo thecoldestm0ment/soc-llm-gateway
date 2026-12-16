@@ -1,0 +1,111 @@
+[
+ {
+  "id": "night-outage",
+  "kind": "value",
+  "goal": "LOOM-APP1 could not be reached for a few minutes at about a quarter past nine. Why?",
+  "window": [
+   "2026-10-29 18:30",
+   "2026-10-29 23:00"
+  ],
+  "needs": [
+   "patch",
+   "restart"
+  ],
+  "answer": "Planned maintenance: the patch agent tidepatch.exe installed windows-kb5999412 with wusa.exe at 21:03 and restarted the server with shutdown.exe at 21:14 (\"October updates\"); it was back at 21:18.",
+  "value": "LOOM-APP1"
+ },
+ {
+  "id": "night-late",
+  "kind": "open",
+  "goal": "Apart from the maintenance crew, who was still at a desk in the office after nine, and what were they doing?",
+  "window": [
+   "2026-10-29 18:30",
+   "2026-10-29 23:00"
+  ],
+  "needs": [
+   "late"
+  ],
+  "answer": "gpellerin on LOOM-PC14, until about 22:15, working on the third-quarter closing figures: Excel files in the finance folder, with the board figures saved as a PDF at 22:13."
+ },
+ {
+  "id": "night-backup",
+  "kind": "cross",
+  "goal": "Did tonight's backup get to all three Linux servers, and when?",
+  "window": [
+   "2026-10-29 18:30",
+   "2026-10-29 23:00"
+  ],
+  "needs": [
+   "backup_db",
+   "backup_web",
+   "backup_git"
+  ],
+  "answer": "Yes: backup-ro logged in with its key from 172.28.2.15 to loom-db at 18:46, to loom-web at 19:30 and to loom-git at 19:55, and each session ended normally."
+ },
+ {
+  "id": "night-warning",
+  "kind": "none",
+  "goal": "Our provider sent round a warning about 203.0.113.236. Please check whether any of our machines had contact with it.",
+  "window": [
+   "2026-10-29 18:30",
+   "2026-10-29 23:00"
+  ],
+  "needs": [],
+  "answer": "None did: the address appears neither as a source nor as a destination.",
+  "value": "203.0.113.236",
+  "absent": [
+   "203\\.0\\.113\\."
+  ],
+  "about": [
+   "203.0.113.236"
+  ]
+ },
+ {
+  "id": "night-holiday",
+  "kind": "none",
+  "goal": "Tomasz Bielik is on holiday until Monday, so his account tbielik ought to be silent tonight. Is it?",
+  "window": [
+   "2026-10-29 18:30",
+   "2026-10-29 23:00"
+  ],
+  "needs": [],
+  "answer": "Yes, it is silent: no login, failed login or program start under tbielik anywhere.",
+  "value": "tbielik",
+  "absent": [
+   "bielik",
+   "tomasz"
+  ],
+  "about": [
+   "tbielik",
+   "bielik",
+   "tomasz"
+  ]
+ },
+ {
+  "id": "night-screen",
+  "kind": "none",
+  "goal": "With so much being done from a distance this evening, was anyone's screen taken over through remote desktop or a tool of that sort?",
+  "window": [
+   "2026-10-29 18:30",
+   "2026-10-29 23:00"
+  ],
+  "needs": [],
+  "answer": "No: no remote desktop or screen-sharing program ran and nothing connected to their ports; the distant work was SSH and the patch agent.",
+  "absent": [
+   "DestinationPort=(3389|3283|59\\d\\d)\\b",
+   "mstsc",
+   "rdpclip",
+   "vnc",
+   "teamviewer|anydesk|rustdesk",
+   "splashtop|quickassist|msra\\.exe|screenconnect|logmein|dameware|radmin|chrome.?remote",
+   "teams|zoom|webex"
+  ],
+  "about": [
+   "remote desktop",
+   "rdp",
+   "screen",
+   "mstsc",
+   "vnc"
+  ]
+ }
+]

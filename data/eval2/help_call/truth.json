@@ -1,0 +1,125 @@
+{
+ "scenario": "help_call",
+ "story": "A caller posing as support runs a remote-help program on the reception PC, lists the network, takes payment files from an accounts PC, and gets onto the Linux server and a dispatch PC.",
+ "window": [
+  "2026-10-27 09:00",
+  "2026-10-27 13:30"
+ ],
+ "lines": 874,
+ "parts": {
+  "relay": [
+   275,
+   289,
+   304,
+   326,
+   338,
+   361,
+   378,
+   386,
+   406,
+   419,
+   435,
+   451,
+   468,
+   491,
+   502,
+   514,
+   528,
+   536,
+   546
+  ],
+  "look": [
+   297,
+   298,
+   301
+  ],
+  "other": [
+   320,
+   321,
+   322,
+   323,
+   324,
+   325,
+   333,
+   345,
+   346,
+   374,
+   375,
+   404,
+   405
+  ],
+  "pack": [
+   345,
+   346
+  ],
+  "upload": [
+   374,
+   375
+  ],
+  "acc02": [
+   316,
+   319,
+   320,
+   321,
+   322,
+   323,
+   324,
+   325,
+   333,
+   345,
+   346,
+   374,
+   375,
+   404,
+   405
+  ],
+  "disp03": [
+   474,
+   477,
+   478,
+   479,
+   480,
+   482,
+   483,
+   484,
+   487,
+   488,
+   489
+  ],
+  "store": [
+   404,
+   405,
+   407
+  ]
+ },
+ "marks": {
+  "relay": [
+   "203.0.113.139"
+  ],
+  "look": [
+   "net.exe",
+   "arp.exe"
+  ],
+  "other": [
+   "fosterling"
+  ],
+  "pack": [
+   "glaze_photos.zip"
+  ],
+  "upload": [
+   "192.0.2.201"
+  ],
+  "acc02": [
+   "KILN-ACC02",
+   "172.26.4.52"
+  ],
+  "disp03": [
+   "KILN-DISP03",
+   "172.26.4.63"
+  ],
+  "store": [
+   "kilnstore",
+   "172.26.9.14"
+  ]
+ }
+}

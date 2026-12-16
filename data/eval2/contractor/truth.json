@@ -1,0 +1,79 @@
+{
+ "scenario": "contractor",
+ "story": "An outsider uses the contractor ext-otamm's password from 203.0.113.19 at 18:47, reaches bc-erp and BC-MGMT-01, looks up the domain admins, and uploads a customer dump to 203.0.113.27.",
+ "window": [
+  "2026-10-06 15:30",
+  "2026-10-06 20:00"
+ ],
+ "lines": 830,
+ "parts": {
+  "usual_logins": [
+   13,
+   287
+  ],
+  "entry": [
+   630
+  ],
+  "refused": [
+   636,
+   638,
+   643
+  ],
+  "erp_login": [
+   665
+  ],
+  "desktop": [
+   691,
+   694,
+   695,
+   701,
+   702,
+   705,
+   708,
+   713,
+   722,
+   725,
+   752,
+   767
+  ],
+  "lookups": [
+   705,
+   708
+  ],
+  "fetch": [
+   722,
+   725,
+   728
+  ],
+  "upload": [
+   752,
+   753
+  ]
+ },
+ "marks": {
+  "usual_logins": [
+   "198.51.100.14"
+  ],
+  "entry": [
+   "203.0.113.19"
+  ],
+  "refused": [
+   "bc-pay"
+  ],
+  "erp_login": [
+   "bc-erp"
+  ],
+  "desktop": [
+   "BC-MGMT-01"
+  ],
+  "lookups": [
+   "Domain Admins"
+  ],
+  "fetch": [
+   "scp.exe"
+  ],
+  "upload": [
+   "203.0.113.27"
+  ]
+ }
+}

@@ -1,0 +1,88 @@
+{
+ "scenario": "usb_tool",
+ "story": "b.arden starts planreader.exe from a memory stick on QS-FIELD-2; it installs mapferry.exe with a Startup shortcut, which calls 198.51.100.77:8443, knocks on qs-maps and survives the restart at 10:52.",
+ "window": [
+  "2026-10-08 08:00",
+  "2026-10-08 12:00"
+ ],
+ "lines": 703,
+ "parts": {
+  "stick": [
+   296
+  ],
+  "drop": [
+   298
+  ],
+  "shortcut": [
+   300
+  ],
+  "again": [
+   516
+  ],
+  "calls": [
+   305,
+   329,
+   343,
+   366,
+   381,
+   397,
+   411,
+   421,
+   441,
+   455,
+   473,
+   486,
+   518,
+   529,
+   542,
+   561,
+   581,
+   596,
+   615,
+   637,
+   653,
+   663,
+   684,
+   702
+  ],
+  "hang_ups": [
+   317,
+   320,
+   323,
+   571,
+   574,
+   577
+  ],
+  "knocks": [
+   316,
+   319,
+   322,
+   570,
+   573,
+   576
+  ]
+ },
+ "marks": {
+  "stick": [
+   "planreader.exe"
+  ],
+  "drop": [
+   "planreader.exe"
+  ],
+  "shortcut": [
+   "MapFerry.lnk"
+  ],
+  "again": [
+   "mapferry.exe"
+  ],
+  "calls": [
+   "mapferry.exe"
+  ],
+  "hang_ups": [
+   "10.64.8.22"
+  ],
+  "knocks": [
+   "mapferry.exe"
+  ]
+ }
+}

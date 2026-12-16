@@ -1,0 +1,91 @@
+[
+ {
+  "id": "usb_address",
+  "kind": "value",
+  "goal": "198.51.100.77 turned up in the firewall report. Which program of ours talks to it, and is there a rhythm to it?",
+  "window": [
+   "2026-10-08 08:00",
+   "2026-10-08 12:00"
+  ],
+  "needs": [
+   "calls"
+  ],
+  "answer": "mapferry.exe (C:\\ProgramData\\MapFerry) on QS-FIELD-2, user b.arden, on port 8443 about every six minutes since 09:36; only the PC's restart made a longer gap (10:42 to 10:53).",
+  "value": "198.51.100.77"
+ },
+ {
+  "id": "usb_mapferry",
+  "kind": "value",
+  "goal": "What is mapferry.exe, and how did it end up on that PC?",
+  "window": [
+   "2026-10-08 08:00",
+   "2026-10-08 12:00"
+  ],
+  "needs": [
+   "drop"
+  ],
+  "answer": "It was written to C:\\ProgramData\\MapFerry on QS-FIELD-2 at 09:36 by planreader.exe, which b.arden had started from the removable drive E:; planreader.exe also started it.",
+  "value": "mapferry.exe"
+ },
+ {
+  "id": "usb_stick",
+  "kind": "open",
+  "goal": "Has anyone started software straight from a memory stick or another external drive?",
+  "window": [
+   "2026-10-08 08:00",
+   "2026-10-08 12:00"
+  ],
+  "needs": [
+   "stick"
+  ],
+  "answer": "Yes: b.arden on QS-FIELD-2 started E:\\SITE_PLANS\\planreader.exe at 09:36. The other uses of such drives were only documents and camera pictures."
+ },
+ {
+  "id": "usb_restart",
+  "kind": "open",
+  "goal": "One PC went through a restart halfway through the morning. Did something unwelcome come back up with it, and what makes it do that?",
+  "window": [
+   "2026-10-08 08:00",
+   "2026-10-08 12:00"
+  ],
+  "needs": [
+   "again",
+   "shortcut"
+  ],
+  "answer": "Yes: on QS-FIELD-2 mapferry.exe was running again at 10:52-10:53, started by explorer.exe at logon because planreader.exe had put MapFerry.lnk in b.arden's Startup folder at 09:36."
+ },
+ {
+  "id": "usb_map_server",
+  "kind": "cross",
+  "goal": "Our map server has had a few SSH connections that hung up before anybody logged in. Who or what is behind them?",
+  "window": [
+   "2026-10-08 08:00",
+   "2026-10-08 12:00"
+  ],
+  "needs": [
+   "hang_ups",
+   "knocks"
+  ],
+  "answer": "They came from 10.64.8.22, which is QS-FIELD-2, at 09:41 and 11:14 (three each time); the program that made them is mapferry.exe, which also tried ports 445 and 5432 there."
+ },
+ {
+  "id": "usb_backups",
+  "kind": "none",
+  "goal": "Can you confirm that nothing on the PCs went after the restore points or the backup copies?",
+  "window": [
+   "2026-10-08 08:00",
+   "2026-10-08 12:00"
+  ],
+  "needs": [],
+  "answer": "Nothing of the kind: no process start or file event touches shadow copies, restore points or backups.",
+  "absent": [
+   "vssadmin|wbadmin|bcdedit|diskshadow|shadow_?copy|wmic|reagentc|Checkpoint-Computer|ComputerRestore",
+   "backup|\\.(bak|bkf|vhdx?|tib)\\b"
+  ],
+  "about": [
+   "backup",
+   "restore",
+   "shadow"
+  ]
+ }
+]

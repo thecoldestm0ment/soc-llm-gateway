@@ -1,0 +1,106 @@
+[
+ {
+  "id": "call-program",
+  "kind": "value",
+  "goal": "Reception took a call from 'support' and started NearHand-Support.exe for the man. What address was it connected to, and until when?",
+  "window": [
+   "2026-10-27 09:00",
+   "2026-10-27 13:30"
+  ],
+  "needs": [
+   "relay"
+  ],
+  "answer": "203.0.113.139 (port 7443), from 10:22 until about 11:52, from KILN-RECEP.",
+  "value": "NearHand-Support.exe"
+ },
+ {
+  "id": "call-desk",
+  "kind": "value",
+  "goal": "KILN-ACC02 is Dirk Achterberg's PC, and he was in a meeting from half past ten until noon. Who was working on it in that time?",
+  "window": [
+   "2026-10-27 09:00",
+   "2026-10-27 13:30"
+  ],
+  "needs": [
+   "other"
+  ],
+  "answer": "The receptionist's account fosterling: a remote desktop session from 10:37 with a command prompt, tar.exe, curl.exe and ssh.exe.",
+  "value": "KILN-ACC02"
+ },
+ {
+  "id": "call-data",
+  "kind": "open",
+  "goal": "Was any company data bundled up and sent out this morning?",
+  "window": [
+   "2026-10-27 09:00",
+   "2026-10-27 13:30"
+  ],
+  "needs": [
+   "pack",
+   "upload"
+  ],
+  "answer": "Yes: on KILN-ACC02, as fosterling, tar.exe packed C:\\Accounts\\Payments\\2026 into glaze_photos.zip at 10:44, and curl.exe uploaded it to 192.0.2.201 at 10:51."
+ },
+ {
+  "id": "call-listing",
+  "kind": "open",
+  "goal": "Someone who is not in IT seems to have been listing our computers. Can you confirm that, and say from which desk?",
+  "window": [
+   "2026-10-27 09:00",
+   "2026-10-27 13:30"
+  ],
+  "needs": [
+   "look"
+  ],
+  "answer": "Yes: on KILN-RECEP, as fosterling, a command prompt started by the remote-help program ran net.exe view /all, net.exe group \"Domain Computers\" and arp.exe -a at 10:29-10:30."
+ },
+ {
+  "id": "call-reach",
+  "kind": "cross",
+  "goal": "Starting from the reception PC, which other machines did the bogus support man get onto, and in what order?",
+  "window": [
+   "2026-10-27 09:00",
+   "2026-10-27 13:30"
+  ],
+  "needs": [
+   "acc02",
+   "store",
+   "disp03"
+  ],
+  "answer": "By remote desktop onto KILN-ACC02 at 10:37, from there by SSH onto the Linux server kilnstore at 11:02 (as fosterling, with a password), and from reception again by remote desktop onto KILN-DISP03 at 11:24."
+ },
+ {
+  "id": "call-return",
+  "kind": "none",
+  "goal": "Before he hung up, did the caller leave himself a way back in, for example a service, a scheduled task or an extra account?",
+  "window": [
+   "2026-10-27 09:00",
+   "2026-10-27 13:30"
+  ],
+  "needs": [],
+  "answer": "Nothing shows one: no service, scheduled task, autostart entry or account was created on any of the PCs.",
+  "absent": [
+   "schtasks",
+   "\\\\System32\\\\Tasks\\\\",
+   "\\bsc(\\.exe)?\\W+(create|config)",
+   "New-Service",
+   "\\\\reg\\.exe",
+   "CurrentVersion\\\\Run",
+   "\\\\Startup\\\\",
+   "\\buser\\b.* /add",
+   "localgroup",
+   "New-LocalUser",
+   "authorized_keys",
+   "psexe"
+  ],
+  "about": [
+   "service",
+   "scheduled task",
+   "account",
+   "autostart",
+   "persist",
+   "way back",
+   "come back"
+  ]
+ }
+]

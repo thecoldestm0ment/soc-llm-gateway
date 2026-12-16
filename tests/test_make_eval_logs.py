@@ -1,4 +1,4 @@
-"""pytest for tools/eval_log.py and tools/make_eval_logs.py: the synthetic evaluation logs and goals."""
+"""pytest for tools/eval_log.py and tools/make_eval_logs*.py: the synthetic evaluation logs and goals."""
 import copy
 import json
 import sys
@@ -10,21 +10,36 @@ ROOT = Path(__file__).parent.parent
 sys.path.insert(0, str(ROOT / "tools"))
 import eval_log as el  # noqa: E402
 import make_eval_logs as me  # noqa: E402
+import make_eval_logs_b as mb  # noqa: E402
+import make_eval_logs_c as mc  # noqa: E402
 
 BUILT = [make() for make in me.SCENARIOS]
+SETS = {"eval": [me], "eval2": [mb, mc]}  # folder of data -> what writes it
 
 
-def test_the_set_is_sound_and_deterministic():
-    assert el.problems(BUILT) == []
-    assert [make() for make in me.SCENARIOS] == BUILT
+@pytest.mark.parametrize("maker", [m for ms in SETS.values() for m in ms], ids=lambda m: m.__name__)
+def test_the_set_is_sound_and_deterministic(maker):
+    built = [make() for make in maker.SCENARIOS]
+    assert el.problems(built) == []
+    assert [make() for make in maker.SCENARIOS] == built
 
 
-def test_committed_logs_are_current(tmp_path):
-    assert me.main(["--out", str(tmp_path)]) == 0
-    for sc in BUILT:
-        for name in ("incident.jsonl", "goals.json", "truth.json"):
-            assert (tmp_path / sc.name / name).read_bytes() == (ROOT / "data" / "eval" / sc.name / name).read_bytes(), \
-                f"data/eval/{sc.name}/{name} is stale: run tools/make_eval_logs.py"
+def test_no_host_and_no_goal_is_in_two_logs():
+    built = [make() for ms in SETS.values() for m in ms for make in m.SCENARIOS]
+    hosts = [h for sc in built for h in {el.host_of(r) for r in sc.rows}]
+    ids = [g.id for sc in built for g in sc.goals]
+    assert len(hosts) == len(set(hosts)) and len(ids) == len(set(ids)) == 72
+
+
+@pytest.mark.parametrize("folder", SETS)
+def test_committed_logs_are_current(folder, tmp_path):
+    for m in SETS[folder]:
+        assert m.main(["--out", str(tmp_path)]) == 0
+    committed = ROOT / "data" / folder
+    assert {d.name for d in committed.iterdir()} == {d.name for d in tmp_path.iterdir()}
+    for new in tmp_path.glob("*/*"):
+        old = committed / new.relative_to(tmp_path)
+        assert new.read_bytes() == old.read_bytes(), f"{old} is stale: run tools/{' and '.join(m.__name__ for m in SETS[folder])}.py"
 
 
 def test_the_assistant_gets_the_goal_text_only_and_the_report_the_rest():

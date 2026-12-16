@@ -178,10 +178,11 @@ curl -s -X POST http://127.0.0.1:8100/ask -H 'Content-Type: application/json' \
 - `tools/make_demo_log.py --out data/demo` rewrites the demo mornings: the incident, `unrelated/`
   and `gap/`, each with its truth and goals.
 - `tools/make_eval_logs.py --out data/eval` rewrites the evaluation set: four more synthetic logs
-  with 24 goals, not used to design the planner (decision 23).
+  with 24 goals, not used to design the planner (decision 23). `tools/make_eval_logs_b.py` and
+  `tools/make_eval_logs_c.py --out data/eval2` write the second set: eight logs, 48 goals (decision 28).
 - Batch runs on GPUs: `tools/run_bench_pair.sh` (S8/S6 and time sets),
-  `tools/run_investigate.sh` (investigations), `tools/run_eval.sh` (the evaluation set under three
-  planner settings). Reports: `tools/bench_report.py`, `tools/investigate_report.py`,
+  `tools/run_investigate.sh` (investigations), `tools/run_eval.sh` (the second evaluation set under
+  three planner settings). Reports: `tools/bench_report.py`, `tools/investigate_report.py`,
   `tools/investigate_compare.py`.
 
 ## Offline evaluation (private data)

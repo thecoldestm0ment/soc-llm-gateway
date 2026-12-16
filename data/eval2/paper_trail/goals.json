@@ -1,0 +1,91 @@
+[
+ {
+  "id": "paper_archive",
+  "kind": "value",
+  "goal": "A backup of a sales PC contains regatta_photos.7z. Are those really photos? If not, what is in it?",
+  "window": [
+   "2026-10-14 12:30",
+   "2026-10-14 17:00"
+  ],
+  "needs": [
+   "packing",
+   "hull_copy"
+  ],
+  "answer": "No: r.haddix packed C:\\Users\\r.haddix\\Music\\mixtapes into it with 7z.exe at 14:04, with a password. That folder held hull drawings copied from \\\\OB-FS-01\\Design\\Hulls at 13:22 and mould files fetched from ob-vault at 13:41.",
+  "value": "regatta_photos.7z"
+ },
+ {
+  "id": "paper_chatty_pc",
+  "kind": "value",
+  "goal": "OB-SALES-03 has been unusually busy on the network since half past two. Which program is that, and who is at the other end?",
+  "window": [
+   "2026-10-14 12:30",
+   "2026-10-14 17:00"
+  ],
+  "needs": [
+   "sync"
+  ],
+  "answer": "parcelnest.exe, a file-sync program in r.haddix's own profile, with 203.0.113.70 on port 443: every minute from 14:31 to 15:04, then every few minutes until about 16:20.",
+  "value": "OB-SALES-03"
+ },
+ {
+  "id": "paper_private_program",
+  "kind": "open",
+  "goal": "I suspect one of the staff installed something private on a work PC this afternoon. Is that so, and what was it?",
+  "window": [
+   "2026-10-14 12:30",
+   "2026-10-14 17:00"
+  ],
+  "needs": [
+   "install"
+  ],
+  "answer": "Yes: r.haddix on OB-SALES-03 downloaded ParcelNestSetup.exe with Firefox at 14:17 and ran it at 14:18; it installed parcelnest.exe in his profile."
+ },
+ {
+  "id": "paper_tracks",
+  "kind": "open",
+  "goal": "Any sign of a person covering their tracks this afternoon?",
+  "window": [
+   "2026-10-14 12:30",
+   "2026-10-14 17:00"
+  ],
+  "needs": [
+   "cleanup"
+  ],
+  "answer": "Yes: at 15:11-15:12 r.haddix on OB-SALES-03 removed the folder Music\\mixtapes and the archive in Downloads, and emptied the recycle bin."
+ },
+ {
+  "id": "paper_moulds",
+  "kind": "cross",
+  "goal": "The archive server with the mould files let in someone from sales today. Which PC were they at, and what did they take?",
+  "window": [
+   "2026-10-14 12:30",
+   "2026-10-14 17:00"
+  ],
+  "needs": [
+   "archive_login",
+   "mould_copy"
+  ],
+  "answer": "r.haddix logged in to ob-vault as rhaddix with a password at 13:41 from 10.70.12.33, which is OB-SALES-03, and copied /srv/moulds/2026 with scp.exe into C:\\Users\\r.haddix\\Music\\mixtapes\\plugs."
+ },
+ {
+  "id": "paper_salaries",
+  "kind": "none",
+  "goal": "HR worries about Salary_Bands_2026.xlsx. Was it opened, copied or sent by anybody since lunch?",
+  "window": [
+   "2026-10-14 12:30",
+   "2026-10-14 17:00"
+  ],
+  "needs": [],
+  "answer": "No trace of that file, or of any other file about pay, on any machine.",
+  "value": "Salary_Bands_2026.xlsx",
+  "absent": [
+   "salar",
+   "payroll|payslip|\\bwages?\\b|pay_?(band|grade|scale)|bonus"
+  ],
+  "about": [
+   "salary",
+   "salary_bands_2026.xlsx"
+  ]
+ }
+]
