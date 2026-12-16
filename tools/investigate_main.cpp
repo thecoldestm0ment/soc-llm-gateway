@@ -1,6 +1,6 @@
 // socgw-investigate --log <log> --goals <goals.json> --out <results.jsonl>
 //                   [--llm http://127.0.0.1:8090] [--model-id <id>] [--max-steps N] [--meta <json>]
-//                   [--planner-help all|none|overview,drop_values,count_tops,hints,file_names]
+//                   [--planner-help all|none|overview,drop_values,count_tops,hints,file_names,skip_known]
 //
 // --planner-help: which parts of PlannerHelp (investigate.hpp) the planner gets; default all.
 // "none" is the M3 loop.
@@ -82,7 +82,7 @@ int main(int argc, char** argv) {
             const auto h = socgw::parse_planner_help(v);
             if (!h) {
                 std::cerr << "socgw-investigate: --planner-help takes all, none, or a list of overview, drop_values, "
-                             "count_tops, hints, file_names, not \"" << v << "\"\n";
+                             "count_tops, hints, file_names, skip_known, not \"" << v << "\"\n";
                 return 2;
             }
             help = *h;

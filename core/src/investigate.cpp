@@ -89,6 +89,30 @@ std::string value_list(const GroupResult& g) {
     return s + more_values(g, g.rows.size());
 }
 
+// A value the overview may show: log text, so only names (letters, digits, "._-:").
+bool plain_name(const std::string& v) {
+    return v.size() <= 60 && std::all_of(v.begin(), v.end(), [](unsigned char c) {
+        return std::isalnum(c) || c == '.' || c == '_' || c == '-' || c == ':';
+    });
+}
+
+constexpr size_t kOverviewValues = 10;
+const std::string kNarrow =
+    "Add a condition on what the goal asks about: a program, a user, an address, an event code or an action.\n";
+
+// The overview lists every host of the window, with its events.
+bool lists_every_host(const Index& idx, const std::optional<TimeRange>& window) {
+    Query all;
+    all.time = window;
+    try {
+        const auto g = group_by(idx, all, "host.name", kOverviewValues);
+        return !g.rows.empty() && g.groups_total == g.rows.size() &&
+               std::all_of(g.values.begin(), g.values.end(), plain_name);
+    } catch (const QueryError&) {
+        return false;
+    }
+}
+
 // The hosts, event codes and sshd actions of the window's events, for the goal message: in the M3
 // runs the planner guessed them. Values are log text: only names (letters, digits, "._-:") are
 // shown, so none can close the block or read as a sentence, and no user names, which whoever tries
@@ -99,16 +123,13 @@ std::string overview(const Index& idx, const std::optional<TimeRange>& window) {
     std::string lines;
     try {
         for (const char* field : {"host.name", "event.code", "event.action"}) {
-            const auto g = group_by(idx, all, field, 10);
+            const auto g = group_by(idx, all, field, kOverviewValues);
             if (g.rows.empty()) continue;
             std::string list;
             size_t shown = 0;
             for (size_t i = 0; i < g.rows.size(); ++i) {
                 const std::string& v = g.values[i];
-                const bool name = v.size() <= 60 && std::all_of(v.begin(), v.end(), [](unsigned char c) {
-                    return std::isalnum(c) || c == '.' || c == '_' || c == '-' || c == ':';
-                });
-                if (!name) continue;
+                if (!plain_name(v)) continue;
                 const size_t n = g.rows[i].count;
                 list += (shown++ ? ", \"" : "\"") + v + "\" (" + std::to_string(n) + (n == 1 ? " event)" : " events)");
             }
@@ -185,6 +206,18 @@ ToolResult run_tool(const Index& idx, const ToolCall& c, const InvestigateOption
     return r;
 }
 
+// The values of an "in" that match nothing.
+std::vector<std::string> unmatched_values(const Index& idx, const Filter& f) {
+    std::vector<std::string> missing;
+    if (f.op != Op::in || f.values.size() < 2) return missing;
+    for (const auto& v : f.values) {
+        Query alone;
+        alone.filters = {{f.field, Op::eq, {v}}};
+        if (run_query(idx, alone).total == 0) missing.push_back(v);
+    }
+    return missing;
+}
+
 // What a result does not show by itself: a group_by whose events all lack the field, and values of
 // an "in" that match nothing while the others do (zero_result_feedback covers a filter that matches
 // nothing at all).
@@ -198,13 +231,7 @@ std::string result_hints(const Index& idx, const ToolCall& c, const ToolResult& 
              c.field + ". Fields they have: " + has + ".\n";
     }
     for (const auto& f : c.query.filters) {
-        if (f.op != Op::in || f.values.size() < 2) continue;
-        std::vector<std::string> missing;
-        for (const auto& v : f.values) {
-            Query alone;
-            alone.filters = {{f.field, Op::eq, {v}}};
-            if (run_query(idx, alone).total == 0) missing.push_back(v);
-        }
+        const auto missing = unmatched_values(idx, f);
         if (missing.size() == f.values.size()) continue;
         for (const auto& v : missing) s += nlohmann::json(v).dump() + " is not a " + f.field + " in this log.\n";
     }
@@ -254,7 +281,8 @@ const std::vector<std::pair<const char*, bool PlannerHelp::*>> kHelpParts = {
     {"drop_values", &PlannerHelp::drop_values},
     {"count_tops", &PlannerHelp::count_tops},
     {"hints", &PlannerHelp::hints},
-    {"file_names", &PlannerHelp::file_names}};
+    {"file_names", &PlannerHelp::file_names},
+    {"skip_known", &PlannerHelp::skip_known}};
 
 PlannerHelp no_help() {
     PlannerHelp h;
@@ -263,6 +291,20 @@ PlannerHelp no_help() {
 }
 
 std::string call_key(const ToolCall& c) { return c.tool + '\x1f' + c.field + '\x1f' + to_json(c.query).dump(); }
+
+// The call asks only how many events each host has in the window (no other condition), and the overview answers it:
+// the hosts it names are in the log, and its time, however written, selects the same events as the window.
+bool asks_events_per_host(const Index& idx, const ToolCall& c, const std::optional<TimeRange>& window) {
+    if (c.tool != "group_by" || c.field != "host.name") return false;
+    const bool hosts_only = std::all_of(c.query.filters.begin(), c.query.filters.end(), [&](const Filter& f) {
+        return f.field == "host.name" && unmatched_values(idx, f).empty();
+    });
+    if (!hosts_only) return false;
+    Query in_window = c.query;
+    in_window.time = window;
+    const auto ids = all_matches(idx, c.query);
+    return !ids.empty() && ids == all_matches(idx, in_window);
+}
 
 // The call's own time reaches before or after the window (a call without a time got the window).
 bool outside(const ToolCall& c, const std::optional<TimeRange>& window) {
@@ -353,7 +395,7 @@ void collect_not_found(Investigation& inv, const Index& idx) {
             add(n, "No event in this log has " + f.field + ", so " + shorten(describe(Query{{f}, std::nullopt, std::nullopt, 1}), 160) +
                        " was not searched.", false);
         for (const auto& f : s.dropped_values) add_nowhere(n, f);
-        if (s.repeats || s.total > 0) continue;
+        if (s.repeats || s.already_shown || s.total > 0) continue;
         const auto& filters = s.call.query.filters;
         const auto check = check_filters(idx, s.call.query);
         bool nowhere = false;
@@ -456,8 +498,10 @@ Investigation investigate(Llm& llm, const Index& idx, std::string_view goal, con
     const std::string known = inv.goal + "\n" + kSshActions + "\n" + kSysmonCodes;  // values the planner was given
     std::map<std::string, int> seen;  // call -> its step (1-based)
     size_t result_chars = 0;
+    const bool hosts_known = opt.help.skip_known && opt.help.overview && lists_every_host(idx, opt.window);
+    bool free_call = hosts_known;  // the first call the overview answers does not count
 
-    for (int k = 1; k <= opt.max_steps; ++k) {
+    for (int k = 1; k <= opt.max_steps; ++k) {  // k: calls counted; the step's number is steps.size() + 1
         Step s;
         ChatRequest req;
         req.messages = messages;
@@ -494,7 +538,22 @@ Investigation investigate(Llm& llm, const Index& idx, std::string_view goal, con
         if (opt.help.file_names) s.file_names = read_file_names(s.call.query, idx);
         s.dropped = drop_absent_fields(s.call.query, idx, inv.goal);
         if (opt.help.drop_values) s.dropped_values = drop_absent_values(s.call.query, idx, known);
-        const auto [it, fresh] = seen.try_emplace(call_key(s.call), k);
+        if (hosts_known && asks_events_per_host(idx, s.call, opt.window)) {
+            s.already_shown = true;
+            const std::string note = dropped_note(s);
+            inv.steps.push_back(std::move(s));
+            std::string msg = "The overview above already lists the events of each host, so that call was not run";
+            if (free_call) {
+                msg += " and does not count. " + (note.empty() ? "" : note.substr(1) + "\n") + kNarrow + calls_left(opt.max_steps - k + 1);
+                free_call = false;
+                --k;
+            } else {
+                msg += ". " + (note.empty() ? "" : note.substr(1) + "\n") + kNarrow + left;
+            }
+            messages.push_back({"user", std::move(msg)});
+            continue;
+        }
+        const auto [it, fresh] = seen.try_emplace(call_key(s.call), static_cast<int>(inv.steps.size()) + 1);
         if (!fresh) {
             s.repeats = it->second;
             const std::string note = s.dropped_values.empty() && s.file_names.empty() ? "" : dropped_note(s);
@@ -619,6 +678,7 @@ nlohmann::json to_json(const Investigation& inv) {
                          {"why", s.call.why},
                          {"error", s.error},
                          {"repeats", s.repeats},
+                         {"already_shown", s.already_shown},
                          {"total", s.total},
                          {"first_row", s.first_row},
                          {"rows", s.rows},
@@ -684,7 +744,7 @@ Recheck recheck(const Index& idx, const nlohmann::json& rec, const InvestigateOp
     for (const auto& s : rec.at("steps")) {
         const std::string tool = s.value("tool", std::string());
         const bool ran = s.value("error", std::string()).empty() && !tool.empty() && tool != "finish" &&
-                         s.value("repeats", 0) == 0;
+                         s.value("repeats", 0) == 0 && !s.value("already_shown", false);
         if (!ran) continue;
         ToolCall c;
         c.tool = tool;

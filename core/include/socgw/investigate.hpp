@@ -52,6 +52,8 @@ struct PlannerHelp {
     bool hints = true;        // says why a group_by has no rows and which values of an "in" match nothing;
                               // eq / ne with several values is read as in / not_in
     bool file_names = true;   // a program's file name without a folder selects its paths (read_file_names)
+    bool skip_known = true;   // a group_by that asks only for each host's events, which the overview lists, is
+                              // not run; the first one does not count as a step
 };
 // "all", "none", or names separated by commas, e.g. "overview,hints". nullopt for anything else.
 std::optional<PlannerHelp> parse_planner_help(std::string_view s);
@@ -61,6 +63,7 @@ struct Step {
     std::string reply;    // the model's reply (playbook: the call as JSON)
     std::string error;    // why the call was refused (told to the model)
     int repeats = 0;      // > 0: the same call as step `repeats` (1-based): not run again
+    bool already_shown = false;  // the overview answers the call (PlannerHelp::skip_known): not run
     size_t total = 0;     // events the call's query selects (group_by: events grouped)
     size_t first_row = 0; // evidence rows this step added: first_row .. first_row + rows - 1 (1-based)
     size_t rows = 0;

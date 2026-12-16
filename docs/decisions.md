@@ -478,3 +478,26 @@ injection, time, report and investigation. Code versions of the GPU runs: M2.2, 
     of the recorded facts was.
   - Names with letters outside ASCII are not recognized as file names. Words about what happened ("was sent
     to") are still not checked.
+
+## 27. The planner is not given the events per host twice (M4, not yet run on a GPU)
+
+- **Problem.** The overview (decision 22) lists every host with its events. In the first GPU run of decision 23, 16 of
+  the 48 investigations with all help still spent one of their 4 calls on exactly that: a `group_by` on `host.name`
+  with no other condition. The call selects every event of the log, its rows settle no goal, and the findings model
+  then writes about them. In two of the five reports that were worse than without the help on a goal whose
+  answer is "none", those rows were all the findings model had, one of them the false claim.
+- **Decision.** A sixth part of `PlannerHelp`, `skip_known`. The gateway does not run such a call. It tells the planner
+  that the overview already lists the events of each host, and asks for a condition on what the goal is about. The
+  call adds no rows. The first one does not count as a step; later ones do, so the loop still ends.
+- **When.** Only if the overview answers the call completely:
+  - the overview is on, and lists every host of the window (at most 10, all with plain names);
+  - the conditions are on `host.name` only, and every host they name is in the log, so a made-up host is still reported;
+  - the call's time, however it is written, selects the same events as the window. The window says `08:00` and
+    the planner writes `T08:00:00Z`: compared as text, only 1 of the 16 calls was recognized.
+- **Alternatives.** Refusing every search on hosts alone (33 steps) would lose one of the 16 parts those runs showed.
+  Dropping the overview brings back made-up host names: 4 of the 22 used without it, 0 of 144 with it.
+- **Estimate (offline).** The recorded calls of the first GPU run, run again with the part on: 16 of 48 runs get the call
+  back, no needed part is lost, and the evidence shrinks from 425 to 392 rows over the 18 goals that need parts. What
+  the models do with the free call needs a GPU run. `--planner-help none` is still the M3 loop.
+- **Limits.** `search` and `count` on a host alone still run: their rows say more than the overview does. The other
+  three of the five worse reports have other causes.

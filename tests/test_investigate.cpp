@@ -464,6 +464,8 @@ TEST_CASE("planner_help_is_chosen_by_name") {
     CHECK(parse_planner_help("all")->hints);
     CHECK(parse_planner_help("all")->file_names);
     CHECK_FALSE(two->file_names);
+    CHECK_FALSE(two->skip_known);
+    CHECK(parse_planner_help("all")->skip_known);
     CHECK_FALSE(parse_planner_help("none")->overview);
     CHECK_FALSE(parse_planner_help("overveiw"));  // a typo is refused, not ignored
     CHECK_FALSE(parse_planner_help(""));
@@ -520,7 +522,7 @@ TEST_CASE("without_help_the_planner_is_told_what_m3_told_it") {
     const auto& m = llm.requests.at(0).messages;
     CHECK(m[1].content == "Goal: goal\nInvestigation window: 2026-11-20 08:00 to 2026-11-20 12:00.\nCall the first tool.");
     CHECK(m[0].content.find("- count: how many events the filters select.\n") != std::string::npos);
-    CHECK(to_json(inv)["help"] == json{{"overview", false}, {"drop_values", false}, {"count_tops", false}, {"hints", false}, {"file_names", false}});
+    CHECK(to_json(inv)["help"] == json{{"overview", false}, {"drop_values", false}, {"count_tops", false}, {"hints", false}, {"file_names", false}, {"skip_known", false}});
     // the playbook asks no planner, so it has no help either
     fx::FakeLlm none;
     const auto p = run_playbook(none, demo(), "goal", "auth", auth_playbook(), [] { auto x = morning_opts(); x.summarize = false; return x; }());
@@ -746,7 +748,7 @@ TEST_CASE("a_fact_cannot_claim_what_the_steps_did_not_find") {
     const std::string claims = R"({"facts":[{"text":"jfisk logged in to jump01.","rows":[1],"count":null},)"
                                R"({"text":"jump01 has events.","rows":[1],"count":null}],"hypotheses":[],"unknowns":[]})";
     fx::FakeLlm llm({call("search", json::array({eq("user.name", "jfisk")})),
-                     call("group_by", json::array({eq("host.name", "jump01")}), "host.name"), kFinish, claims});
+                     call("count", json::array({eq("host.name", "jump01")})), kFinish, claims});
     const auto inv = investigate(llm, demo(), "Did jfisk log in?", morning_opts());
     REQUIRE(inv.summary.facts.size() == 2);
     CHECK_FALSE(inv.summary.facts[0].ok);
@@ -759,4 +761,111 @@ TEST_CASE("a_fact_cannot_claim_what_the_steps_did_not_find") {
     const auto again = recheck(demo(), j);
     CHECK_FALSE(again.summary.facts.at(0).ok);
     CHECK(again.summary.facts.at(1).ok);
+}
+
+// --- M4: events per host, which the overview lists already (PlannerHelp::skip_known) ---
+
+namespace {
+const std::string kPerHost = call("group_by", {in("host.name", {"jump01", "WS-FIN-07", "WS-HR-02"})}, "host.name");
+Investigation run_steps(std::vector<std::string> replies, int max_steps, PlannerHelp help = {},
+                        const std::optional<TimeRange>& window = morning_opts().window) {
+    fx::FakeLlm llm(std::move(replies));
+    auto o = morning_opts();
+    o.summarize = false;
+    o.max_steps = max_steps;
+    o.help = help;
+    o.window = window;
+    return investigate(llm, demo(), "goal", o);
+}
+}  // namespace
+
+TEST_CASE("events_per_host_are_not_counted_again") {
+    // M4 runs: 15 of 48 spent one of their 4 calls on what the overview had told them
+    const auto r = one_call(kPerHost);
+    const auto& s = r.inv.steps[0];
+    CHECK(s.already_shown);
+    CHECK(s.rows == 0);
+    CHECK(r.inv.evidence.empty());
+    CHECK(r.inv.not_found.empty());
+    CHECK(r.told.find("already lists the events of each host") != std::string::npos);
+    CHECK(r.told.find("Add a condition") != std::string::npos);
+    const auto j = to_json(r.inv);
+    CHECK(j["steps"][0]["already_shown"] == true);
+    CHECK(j["help"]["skip_known"] == true);
+    CHECK(recheck(demo(), j).evidence_matches);
+
+    for (bool PlannerHelp::*part : {&PlannerHelp::skip_known, &PlannerHelp::overview}) {  // nothing was shown without the overview
+        PlannerHelp off;
+        off.*part = false;
+        const auto run = one_call(kPerHost, "goal", off);
+        CHECK_FALSE(run.inv.steps[0].already_shown);
+        CHECK(run.inv.steps[0].rows == 3);
+    }
+}
+
+TEST_CASE("the_window_written_another_way_is_still_the_window") {
+    // M4 runs: the window said "08:00", the planner wrote "T08:00:00Z", and only 1 of 16 such calls was caught
+    json c = json::parse(kPerHost);
+    c["time"] = {{"from", "2026-11-20T08:00:00Z"}, {"to", "2026-11-20T12:00:00Z"}};
+    const TimeRange window{"2026-11-20 08:00", "2026-11-20 12:00"};
+    const auto inv = run_steps({c.dump(), kFinish}, 4, {}, window);
+    CHECK(inv.steps.at(0).already_shown);
+    // a wider range that holds more events is another question
+    const auto wider = run_steps({c.dump(), kFinish}, 4, {}, TimeRange{"2026-11-20 09:15", "2026-11-20 09:30"});
+    CHECK_FALSE(wider.steps.at(0).already_shown);
+}
+
+TEST_CASE("the_first_call_the_overview_answers_is_free") {
+    const std::string useful = call("count", {eq("host.name", "jump01"), eq("event.action", "failed_password")});
+    const auto once = run_steps({kPerHost, useful, kFinish}, 2);
+    REQUIRE(once.steps.size() == 3);
+    CHECK(once.steps[1].total > 0);
+    CHECK(once.stop == "finish");
+    // a planner that keeps asking still reaches the limit
+    const auto stuck = run_steps({kPerHost, kPerHost, kPerHost, kPerHost}, 2);
+    CHECK(stuck.steps.size() == 3);
+    CHECK(stuck.stop == "max_steps");
+    // a repeated call names the step it repeats, free step included
+    const auto twice = run_steps({kPerHost, useful, useful}, 2);
+    REQUIRE(twice.steps.size() == 3);
+    CHECK(twice.steps[2].repeats == 2);
+}
+
+TEST_CASE("a_count_per_host_the_overview_lacks_is_run") {
+    auto ran = [](const std::string& c) { return !one_call(c).inv.steps[0].already_shown; };
+    CHECK_FALSE(ran(call("group_by", json::array({eq("host.name", "jump01")}), "host.name")));
+    CHECK(ran(call("group_by", {in("host.name", {"jump01", "WS-FIN-07"}), eq("event.code", "3")}, "host.name")));  // another condition
+    CHECK(ran(call("group_by", json::array({eq("host.name", "jump01")}), "user.name")));                          // another field
+    CHECK(ran(call("count", json::array({eq("host.name", "jump01")}))));  // names the most frequent values too
+    CHECK(ran(call("search", json::array({eq("host.name", "jump01")}))));
+    // a part of the window
+    json part = json::parse(kPerHost);
+    part["time"] = {{"from", "2026-11-20T09:15:00Z"}, {"to", "2026-11-20T09:30:00Z"}};
+    CHECK(ran(part.dump()));
+    // a host the log lacks: the search that finds nothing is reported
+    const auto none = one_call(call("group_by", json::array({eq("host.name", "jump02")}), "host.name"));
+    CHECK_FALSE(none.inv.steps[0].already_shown);
+    CHECK(none.inv.not_found.size() == 1);
+    CHECK(ran(call("group_by", {in("host.name", {"jump01", "jump02"})}, "host.name")));  // the planner is told jump02 is no host
+}
+
+TEST_CASE("a_dropped_condition_is_still_reported_when_the_overview_answers_the_rest") {
+    const auto r = one_call(call("group_by", {in("host.name", {"jump01", "WS-FIN-07"}), eq("process.executable", "mimikatz.exe")}, "host.name"));
+    CHECK(r.inv.steps[0].already_shown);
+    CHECK(r.told.find("dropped process.executable eq mimikatz.exe") != std::string::npos);
+    REQUIRE(r.inv.not_found.size() == 1);
+    CHECK(r.inv.not_found[0].text.find("mimikatz.exe") != std::string::npos);
+}
+
+TEST_CASE("more_hosts_than_the_overview_lists_are_counted") {
+    std::vector<Event> events;
+    for (uint32_t i = 0; i < 11; ++i)
+        events.push_back(make_event(i, i, "Nov 20 09:20:01 h" + std::to_string(i) + " sshd[1]: Failed password for root from 10.0.0.1 port 1 ssh2"));
+    const auto idx = Index::build(std::move(events));
+    fx::FakeLlm llm({call("group_by", json::array({in("host.name", {"h1", "h2"})}), "host.name"), kFinish});
+    InvestigateOptions o;
+    o.summarize = false;
+    const auto inv = investigate(llm, idx, "goal", o);
+    CHECK_FALSE(inv.steps[0].already_shown);
+    CHECK(inv.steps[0].rows == 2);
 }

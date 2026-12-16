@@ -75,7 +75,8 @@ def load_runs(folder: Path, goals: dict[str, dict]) -> dict[tuple[str, str], dic
                 raise ValueError(f"{p}: {at} ran twice")
             g = goals[at[1]]
             s = ir.score(rec, g["_keys"], g["_needs"], marks=g["_marks"])
-            called = [x for x in rec["steps"] if x.get("tool") != "finish" and not x.get("error") and not x.get("repeats")]
+            called = [x for x in rec["steps"] if x.get("tool") != "finish" and not x.get("error") and not x.get("repeats")
+                      and not x.get("already_shown")]
             runs[at] = {**s, "kind": g["kind"], "scenario": g["scenario"], "n_needed": len(g["needs"]),
                         "n_shown": sum(s["shown"][k] for k in g["needs"]), "calls": len(called),
                         "empty": sum(x.get("total") == 0 for x in called),
