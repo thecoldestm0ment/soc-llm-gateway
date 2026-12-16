@@ -54,6 +54,8 @@ struct PlannerHelp {
     bool file_names = true;   // a program's file name without a folder selects its paths (read_file_names)
     bool skip_known = true;   // a group_by that asks only for each host's events, which the overview lists, is
                               // not run; the first one does not count as a step
+    bool rare_rows = true;    // a result too long to show whole gives up part of its rows to its rarest programs, users,
+                              // addresses or values; a count also shows its rarest events as rows
 };
 // "all", "none", or names separated by commas, e.g. "overview,hints". nullopt for anything else.
 std::optional<PlannerHelp> parse_planner_help(std::string_view s);
@@ -67,6 +69,7 @@ struct Step {
     size_t total = 0;     // events the call's query selects (group_by: events grouped)
     size_t first_row = 0; // evidence rows this step added: first_row .. first_row + rows - 1 (1-based)
     size_t rows = 0;
+    size_t rows_all = 0;  // rows the result had before the cut (count: the rows of its events, with PlannerHelp::rare_rows)
     bool outside_window = false;  // the call wrote its own time, reaching outside the investigation window
     std::vector<Filter> dropped;  // filters on fields the log lacks, not written in the goal (drop_absent_fields)
     std::vector<Filter> dropped_values;  // filters on values found nowhere in the log or the goal (drop_absent_values)

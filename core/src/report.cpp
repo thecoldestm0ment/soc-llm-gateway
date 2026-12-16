@@ -3,6 +3,7 @@
 #include <algorithm>
 #include <cctype>
 #include <cstdio>
+#include <iterator>
 #include <map>
 #include <unordered_map>
 
@@ -103,6 +104,21 @@ std::optional<std::pair<std::string, std::string>> classify(const Event& e) {
     if (action.starts_with("failed_") || action == "invalid_user")
         return std::pair{std::string("login_failure"), value_of(e, "source.ip") + sep + value_of(e, "host.name")};
     return std::nullopt;
+}
+
+// The names an event is rare or common by (Rarity), each with what it names.
+std::vector<std::string> rarity_names(const Event& e) {
+    auto program = [&](const char* as, const char* field) { return std::string(as) + lower(basename(value_of(e, field))); };
+    const auto kk = classify(e);
+    if (!kk) {
+        const auto code = value_of(e, "event.code");
+        return {code.empty() ? "action " + lower(value_of(e, "event.action")) : "code " + code};
+    }
+    if (kk->first == "process_start")
+        return {program("started ", "process.executable"), program("parent ", "process.parent.executable")};
+    if (kk->first == "network") return {program("connected ", "process.executable")};
+    if (kk->first == "login_success") return {"login " + lower(value_of(e, "user.name"))};
+    return {"failed from " + value_of(e, "source.ip")};
 }
 
 // The row's line, from its first event (and, for failures, the users and actions of all).
@@ -441,6 +457,37 @@ std::vector<EvidenceRow> timeline_rows(const Index& idx, std::span<const uint32_
     }
     if (cut_out) cut_out->assign(cut_rows.begin(), cut_rows.end());
     return kept_rows;
+}
+
+Rarity::Rarity(const Index& idx) : idx_(&idx) {
+    for (const Event& e : idx.events())
+        if (!e.fields.empty())
+            for (const auto& name : rarity_names(e)) ++events_[name];
+}
+
+size_t Rarity::events_like(const EvidenceRow& row) const {
+    size_t fewest = SIZE_MAX;
+    for (const auto& name : rarity_names(idx_->event(row.events.front()))) {
+        const auto it = events_.find(name);
+        fewest = std::min(fewest, it == events_.end() ? 0 : it->second);
+    }
+    return fewest;
+}
+
+std::vector<EvidenceRow> first_and_rarest(std::vector<EvidenceRow> rows, size_t first, size_t rarest,
+                                          const Rarity& rarity) {
+    if (rows.size() <= first + rarest) return rows;
+    std::vector<std::pair<size_t, size_t>> others;  // events like the row, its place
+    for (size_t i = first; i < rows.size(); ++i) others.emplace_back(rarity.events_like(rows[i]), i);
+    std::stable_sort(others.begin(), others.end(), [&](const auto& a, const auto& b) {
+        return a.first != b.first ? a.first < b.first : rows[a.second].count < rows[b.second].count;
+    });
+    others.resize(rarest);
+    std::sort(others.begin(), others.end(), [](const auto& a, const auto& b) { return a.second < b.second; });
+    std::vector<EvidenceRow> out(std::make_move_iterator(rows.begin()),
+                                 std::make_move_iterator(rows.begin() + static_cast<std::ptrdiff_t>(first)));
+    for (const auto& [events, i] : others) out.push_back(std::move(rows[i]));
+    return out;
 }
 
 Report build_report(const Index& idx, const ReportScope& scope, const ReportLimits& lim) {

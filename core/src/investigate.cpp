@@ -2,6 +2,8 @@
 
 #include <algorithm>
 #include <map>
+#include <optional>
+#include <span>
 
 #include "socgw/prompt.hpp"
 #include "socgw/query_exec.hpp"
@@ -38,10 +40,15 @@ std::string system_prompt(int max_steps, const PlannerHelp& help) {
            "\"time\": {\"from\": T1, \"to\": T2} or null, \"field\": F or null, \"why\": one short sentence}\n"
            "Tools:\n"
            "- group_by: how many events per value of \"field\" among the events the filters select. Use it to find "
-           "which IP, user, host or program stands out.\n"
-           "- search: the events the filters select, as timeline rows (process starts, connections, logins, other).\n"
+           "which IP, user, host or program stands out." +
+           std::string(help.rare_rows ? " A long result shows the most frequent and the rarest values.\n" : "\n") +
+           "- search: the events the filters select, as timeline rows (process starts, connections, logins, other)." +
+           std::string(help.rare_rows ? " A long result shows the earliest rows and the rarest programs, users and "
+                                        "addresses: add a condition to see the others.\n"
+                                      : "\n") +
            "- count: how many events the filters select" +
-           std::string(help.count_tops ? ", and their most frequent hosts, addresses, users and programs.\n" : ".\n") +
+           std::string(help.count_tops ? ", and their most frequent hosts, addresses, users and programs." : ".") +
+           std::string(help.rare_rows ? " It also shows their rarest rows.\n" : "\n") +
            "- finish: you have enough evidence; the gateway then writes the findings from every row so far.\n"
            "Rules:\n"
            "- Filters are ANDed. OP is eq (exact), ne (not equal), in (any of the values), not_in (none of the "
@@ -169,24 +176,69 @@ struct ToolResult {
     std::vector<EvidenceRow> rows;
     std::string top;  // group_by: the value of the first row
     size_t groups = 0;
+    size_t rows_all = 0;  // rows before the cut (count: the rows of its events)
+    std::string picked;   // which of them are shown, for the planner ("": as before PlannerHelp::rare_rows)
 };
 
-ToolResult run_tool(const Index& idx, const ToolCall& c, const InvestigateOptions& opt) {
+// Adds to a count the rarest rows of its events that the evidence lacks, at most `n`.
+void add_rare_rows(ToolResult& r, const Index& idx, std::span<const uint32_t> ids, size_t n, const Rarity& rarity,
+                   const std::vector<EvidenceRow>& evidence) {
+    ReportLimits lim;
+    lim.rows_per_kind = SIZE_MAX;
+    lim.other_events = true;
+    auto rows = timeline_rows(idx, ids, lim);
+    r.rows_all = rows.size();
+    std::erase_if(rows, [&](const EvidenceRow& row) {
+        return std::any_of(evidence.begin(), evidence.end(), [&](const EvidenceRow& have) {
+            return have.kind == row.kind && have.text == row.text && have.events == row.events;
+        });
+    });
+    const size_t fresh = rows.size();
+    if (fresh == 0) {
+        if (r.rows_all > 0) r.picked = "the count; the rows of these events are above";
+        return;
+    }
+    rows = first_and_rarest(std::move(rows), 0, n, rarity);
+    r.picked = "the count, then " + std::to_string(rows.size()) + " of " + std::to_string(r.rows_all) +
+               (r.rows_all == 1 ? " row" : " rows") + " of these events";
+    if (rows.size() < fresh) r.picked += ": the rarest programs, users or addresses";
+    if (fresh < r.rows_all) r.picked += rows.size() < fresh ? " not shown before" : ": those not shown before";
+    for (auto& row : rows) r.rows.push_back(std::move(row));
+}
+
+// `rarity`: given when the run has PlannerHelp::rare_rows. `evidence`: the rows of the earlier steps.
+ToolResult run_tool(const Index& idx, const ToolCall& c, const InvestigateOptions& opt, const Rarity* rarity,
+                    const std::vector<EvidenceRow>& evidence) {
     ToolResult r;
+    const size_t top = opt.rows_per_result, rare = top / 2;
+    auto picked = [&](const char* first, const char* others) {
+        r.picked = std::to_string(r.rows.size()) + " of " + std::to_string(r.rows_all) + " rows: the " +
+                   std::to_string(top - rare) + first + std::to_string(rare) + others;
+    };
     if (c.tool == "group_by") {
-        auto g = group_by(idx, c.query, c.field, opt.rows_per_result);
+        auto g = group_by(idx, c.query, c.field, rarity ? SIZE_MAX : top);
         r.total = g.events_total;
-        r.groups = g.groups_total;
+        r.groups = r.rows_all = g.groups_total;
         r.rows = std::move(g.rows);
+        if (r.rows.size() > top) {  // sorted by events: the most frequent and the rarest
+            r.rows.erase(r.rows.begin() + static_cast<std::ptrdiff_t>(top - rare), r.rows.end() - static_cast<std::ptrdiff_t>(rare));
+            picked(" most frequent and the ", " rarest values");
+        }
         if (!g.values.empty()) r.top = g.values.front();
     } else if (c.tool == "search") {
         const auto ids = all_matches(idx, c.query);
         r.total = ids.size();
         ReportLimits lim;
-        lim.rows_per_kind = opt.rows_per_result;
+        lim.rows_per_kind = SIZE_MAX;
         lim.other_events = true;
         r.rows = timeline_rows(idx, ids, lim);
-        if (r.rows.size() > opt.rows_per_result) r.rows.resize(opt.rows_per_result);
+        r.rows_all = r.rows.size();
+        if (r.rows.size() > top && rarity) {
+            r.rows = first_and_rarest(std::move(r.rows), top - rare, rare, *rarity);
+            picked(" earliest and the ", " with the rarest programs, users or addresses, in time order");
+        } else if (r.rows.size() > top) {
+            r.rows.resize(top);
+        }
     } else {  // count
         const auto ids = all_matches(idx, c.query);
         r.total = ids.size();
@@ -201,6 +253,7 @@ ToolResult run_tool(const Index& idx, const ToolCall& c, const InvestigateOption
                 if (!row.last || compare(*t, *row.last) > 0) row.last = t;
             }
             r.rows.push_back(std::move(row));
+            if (rarity) add_rare_rows(r, idx, ids, rare, *rarity, evidence);
         }
     }
     return r;
@@ -282,12 +335,17 @@ const std::vector<std::pair<const char*, bool PlannerHelp::*>> kHelpParts = {
     {"count_tops", &PlannerHelp::count_tops},
     {"hints", &PlannerHelp::hints},
     {"file_names", &PlannerHelp::file_names},
-    {"skip_known", &PlannerHelp::skip_known}};
+    {"skip_known", &PlannerHelp::skip_known},
+    {"rare_rows", &PlannerHelp::rare_rows}};
 
 PlannerHelp no_help() {
     PlannerHelp h;
     for (const auto& [name, part] : kHelpParts) h.*part = false;
     return h;
+}
+
+std::optional<Rarity> rarity_for(const Index& idx, const PlannerHelp& help) {
+    return help.rare_rows ? std::optional<Rarity>(std::in_place, idx) : std::nullopt;
 }
 
 std::string call_key(const ToolCall& c) { return c.tool + '\x1f' + c.field + '\x1f' + to_json(c.query).dump(); }
@@ -337,6 +395,7 @@ std::string record(Investigation& inv, Step& s, ToolResult&& r) {
     s.total = r.total;
     s.first_row = inv.evidence.size() + 1;
     s.rows = r.rows.size();
+    s.rows_all = r.rows_all;
     size_t given = 0;
     const std::string block = render_rows(r.rows, SIZE_MAX, given, s.first_row);
     for (auto& row : r.rows) inv.evidence.push_back(std::move(row));
@@ -345,7 +404,7 @@ std::string record(Investigation& inv, Step& s, ToolResult&& r) {
     if (s.call.tool == "group_by") msg += " in " + std::to_string(r.groups) + " groups";
     if (s.rows == 0) return msg + ".";
     return msg + ", rows R#" + std::to_string(s.first_row) + "-R#" + std::to_string(s.first_row + s.rows - 1) +
-           ":\n<results>\n" + block + "</results>";
+           (r.picked.empty() ? "" : " (" + r.picked + ")") + ":\n<results>\n" + block + "</results>";
 }
 
 std::string shorten(std::string s, size_t n) {
@@ -498,6 +557,7 @@ Investigation investigate(Llm& llm, const Index& idx, std::string_view goal, con
     const std::string known = inv.goal + "\n" + kSshActions + "\n" + kSysmonCodes;  // values the planner was given
     std::map<std::string, int> seen;  // call -> its step (1-based)
     size_t result_chars = 0;
+    const auto rarity = rarity_for(idx, opt.help);
     const bool hosts_known = opt.help.skip_known && opt.help.overview && lists_every_host(idx, opt.window);
     bool free_call = hosts_known;  // the first call the overview answers does not count
 
@@ -564,7 +624,7 @@ Investigation investigate(Llm& llm, const Index& idx, std::string_view goal, con
             continue;
         }
         const auto t_tool = Clock::now();
-        auto result = run_tool(idx, s.call, opt);
+        auto result = run_tool(idx, s.call, opt, rarity ? &*rarity : nullptr, inv.evidence);
         // nothing selected: what each condition selects on its own, from the index (as ask() does)
         if (result.total == 0 && !s.call.query.filters.empty())
             s.feedback = zero_result_feedback(s.call.query, check_filters(idx, s.call.query));
@@ -622,7 +682,7 @@ Investigation run_playbook(Llm& llm, const Index& idx, std::string_view goal, st
         }
         s.outside_window = outside(s.call, opt.window);
         const auto t_tool = Clock::now();
-        auto result = run_tool(idx, s.call, opt);
+        auto result = run_tool(idx, s.call, opt, nullptr, inv.evidence);
         s.tool_ms = ms_since(t_tool);
         if (s.call.tool == "group_by") top = result.top;
         record(inv, s, std::move(result));
@@ -682,6 +742,7 @@ nlohmann::json to_json(const Investigation& inv) {
                          {"total", s.total},
                          {"first_row", s.first_row},
                          {"rows", s.rows},
+                         {"rows_all", s.rows_all},
                          {"outside_window", s.outside_window},
                          {"dropped", filters_json(s.dropped)},
                          {"dropped_values", filters_json(s.dropped_values)},
@@ -741,6 +802,7 @@ Recheck recheck(const Index& idx, const nlohmann::json& rec, const InvestigateOp
     opt.help = no_help();  // the rows as the run showed them; a record before M4 had no help
     if (const auto h = rec.find("help"); h != rec.end() && h->is_object())
         for (const auto& [name, part] : kHelpParts) opt.help.*part = h->value(name, false);
+    const auto rarity = rarity_for(idx, opt.help);
     for (const auto& s : rec.at("steps")) {
         const std::string tool = s.value("tool", std::string());
         const bool ran = s.value("error", std::string()).empty() && !tool.empty() && tool != "finish" &&
@@ -750,7 +812,7 @@ Recheck recheck(const Index& idx, const nlohmann::json& rec, const InvestigateOp
         c.tool = tool;
         c.field = s.value("field", std::string());
         c.query = parse_query(s.at("query"));
-        auto r = run_tool(idx, c, opt);
+        auto r = run_tool(idx, c, opt, rarity ? &*rarity : nullptr, out.evidence);
         for (auto& row : r.rows) out.evidence.push_back(std::move(row));
     }
     const auto& recorded = rec.at("evidence");

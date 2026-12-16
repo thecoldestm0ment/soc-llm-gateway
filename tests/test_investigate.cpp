@@ -403,7 +403,7 @@ TEST_CASE("count_names_the_most_frequent_values") {
     CHECK(r.inv.steps[0].total == 17);
     for (const char* v : {"198.51.100.23 (17)", "WS-FIN-07 (17)", "powershell.exe (17)"}) CHECK(r.told.find(v) != std::string::npos);
     PlannerHelp off;
-    off.count_tops = false;
+    off.count_tops = off.rare_rows = false;  // the rarest rows name values too
     const auto plain = one_call(outside, "goal", off);
     CHECK(plain.told.find("198.51.100.23") == std::string::npos);
     // a field the call already fixed to one value says nothing new
@@ -466,6 +466,8 @@ TEST_CASE("planner_help_is_chosen_by_name") {
     CHECK_FALSE(two->file_names);
     CHECK_FALSE(two->skip_known);
     CHECK(parse_planner_help("all")->skip_known);
+    CHECK(parse_planner_help("all")->rare_rows);
+    CHECK_FALSE(two->rare_rows);
     CHECK_FALSE(parse_planner_help("none")->overview);
     CHECK_FALSE(parse_planner_help("overveiw"));  // a typo is refused, not ignored
     CHECK_FALSE(parse_planner_help(""));
@@ -522,7 +524,7 @@ TEST_CASE("without_help_the_planner_is_told_what_m3_told_it") {
     const auto& m = llm.requests.at(0).messages;
     CHECK(m[1].content == "Goal: goal\nInvestigation window: 2026-11-20 08:00 to 2026-11-20 12:00.\nCall the first tool.");
     CHECK(m[0].content.find("- count: how many events the filters select.\n") != std::string::npos);
-    CHECK(to_json(inv)["help"] == json{{"overview", false}, {"drop_values", false}, {"count_tops", false}, {"hints", false}, {"file_names", false}, {"skip_known", false}});
+    CHECK(to_json(inv)["help"] == json{{"overview", false}, {"drop_values", false}, {"count_tops", false}, {"hints", false}, {"file_names", false}, {"skip_known", false}, {"rare_rows", false}});
     // the playbook asks no planner, so it has no help either
     fx::FakeLlm none;
     const auto p = run_playbook(none, demo(), "goal", "auth", auth_playbook(), [] { auto x = morning_opts(); x.summarize = false; return x; }());
@@ -868,4 +870,146 @@ TEST_CASE("more_hosts_than_the_overview_lists_are_counted") {
     const auto inv = investigate(llm, idx, "goal", o);
     CHECK_FALSE(inv.steps[0].already_shown);
     CHECK(inv.steps[0].rows == 2);
+}
+
+// --- M4: which rows of a long result are shown (PlannerHelp::rare_rows) ---
+
+namespace {
+std::string clock_at(int minute) {
+    auto two = [](int n) { return (n < 10 ? "0" : "") + std::to_string(n); };
+    return two(8 + minute / 60) + ":" + two(minute % 60) + ":00";
+}
+std::string started(int minute, const std::string& parent, const std::string& program, const std::string& args = "") {
+    return "SystemTime=2026-11-20 " + clock_at(minute) + " Computer=PC1 EventID=1 Image=C:\\Windows\\" + program +
+           " CommandLine=" + program + args + " User=LAB\\ann ParentImage=C:\\Windows\\" + parent;
+}
+std::string connected(int minute, const std::string& program, int last) {
+    return "SystemTime=2026-11-20 " + clock_at(minute) + " Computer=PC1 EventID=3 Image=C:\\Apps\\" + program +
+           " User=LAB\\ann SourceIp=10.0.0.5 DestinationIp=198.51.100." + std::to_string(last) + " DestinationPort=443";
+}
+std::string ssh(int minute, const std::string& what, const std::string& host = "srv1") {
+    return "Nov 20 " + clock_at(minute) + " " + host + " sshd[1]: " + what + " port 1 ssh2";
+}
+Index index_of(const std::vector<std::string>& lines) {
+    std::vector<Event> events;
+    for (uint32_t i = 0; i < lines.size(); ++i) events.push_back(make_event(i, i, lines[i]));
+    return Index::build(std::move(events));
+}
+// 19 rows: 12 of a browser's connections first, then what is rare
+const Index& long_log() {
+    static const Index idx = [] {
+        std::vector<std::string> l;
+        for (int i = 0; i < 12; ++i) l.push_back(connected(i, "chrome.exe", 10 + i));
+        for (int i = 12; i < 15; ++i) l.push_back(started(i, "explorer.exe", "chrome.exe"));
+        for (int i = 15; i < 19; ++i) l.push_back(started(i, "explorer.exe", "cmd.exe", " /" + std::to_string(i)));
+        l.push_back(started(19, "explorer.exe", "tar.exe"));     // a program seen once
+        l.push_back(started(20, "wordpad.exe", "cmd.exe"));      // a common program, started by one that never does
+        return index_of(l);
+    }();
+    return idx;
+}
+const std::string kAllPrograms = call("search", json::array({in("event.code", {"1", "3"})}));
+
+struct Told {
+    Investigation inv;
+    std::vector<std::string> results;  // what the planner was told after each call
+};
+Told run_on(const Index& idx, std::vector<std::string> calls, const std::string& help = "all") {
+    const size_t n = calls.size();
+    calls.push_back(kFinish);
+    fx::FakeLlm llm(std::move(calls));
+    InvestigateOptions o;
+    o.summarize = false;
+    o.window = kMorning;
+    o.max_steps = static_cast<int>(n) + 1;
+    o.help = *parse_planner_help(help);
+    Told t{investigate(llm, idx, "goal", o), {}};
+    for (size_t i = 1; i <= n; ++i) t.results.push_back(llm.requests.at(i).messages.back().content);
+    return t;
+}
+size_t rows_with(const Investigation& inv, const std::string& part) {
+    return static_cast<size_t>(std::count_if(inv.evidence.begin(), inv.evidence.end(),
+                                             [&](const EvidenceRow& r) { return holds(r.text, part); }));
+}
+const std::string kWithoutRare = "overview,drop_values,count_tops,hints,file_names,skip_known";
+}  // namespace
+
+TEST_CASE("a_long_search_shows_its_rarest_programs_too") {
+    // second M4 run: 8 needed parts were matched by a search and lay beyond its first 10 rows
+    const auto r = run_on(long_log(), {kAllPrograms});
+    REQUIRE(r.inv.evidence.size() == 10);
+    for (int i = 0; i < 5; ++i) CHECK(holds(r.inv.evidence[i].text, "198.51.100." + std::to_string(10 + i) + ":443"));  // the earliest
+    CHECK(rows_with(r.inv, "explorer.exe -> tar.exe") == 1);
+    CHECK(rows_with(r.inv, "wordpad.exe -> cmd.exe") == 1);  // rare by its parent
+    for (size_t i = 1; i < 10; ++i) CHECK(compare(*r.inv.evidence[i - 1].first, *r.inv.evidence[i].first) <= 0);  // in time order
+    CHECK(holds(r.results[0], "10 of 19 rows"));
+    CHECK(to_json(r.inv)["steps"][0]["rows_all"] == 19);
+
+    const auto off = run_on(long_log(), {kAllPrograms}, kWithoutRare);
+    REQUIRE(off.inv.evidence.size() == 10);
+    CHECK(rows_with(off.inv, "tar.exe") == 0);
+    CHECK_FALSE(holds(off.results[0], "of 19 rows"));
+}
+
+TEST_CASE("a_login_is_rare_by_its_user_and_a_failed_one_by_its_address") {
+    std::vector<std::string> l;
+    for (int i = 0; i < 12; ++i) l.push_back(ssh(i, "Accepted publickey for monitor from 10.0.1." + std::to_string(i + 1)));
+    l.push_back(ssh(20, "Accepted publickey for backup from 10.0.1.1"));
+    for (int i = 0; i < 12; ++i) l.push_back(ssh(30 + i, "Failed password for root from 10.0.2.1", "h" + std::to_string(i)));
+    l.push_back(ssh(50, "Failed password for root from 10.0.2.9", "h1"));
+    const auto idx = index_of(l);
+    CHECK(rows_with(run_on(idx, {call("search", json::array({eq("event.action", "accepted_publickey")}))}).inv, "backup from") == 1);
+    CHECK(rows_with(run_on(idx, {call("search", json::array({eq("event.action", "failed_password")}))}).inv, "from 10.0.2.9") == 1);
+}
+
+TEST_CASE("a_count_shows_its_rarest_events") {
+    // second M4 run: 67 of 254 calls were counts, and 3 of them showed a needed part
+    const std::string counted = call("count", json::array({in("event.code", {"1", "3"})}));
+    const auto r = run_on(long_log(), {counted});
+    REQUIRE(r.inv.evidence.size() == 6);
+    CHECK(r.inv.evidence[0].kind == "count");
+    CHECK(rows_with(r.inv, "explorer.exe -> tar.exe") == 1);
+    CHECK(rows_with(r.inv, "wordpad.exe -> cmd.exe") == 1);
+    CHECK(holds(r.results[0], "5 of 19 rows"));
+    // rows the evidence holds already are not shown again: the next rarest are
+    const auto after = run_on(long_log(), {kAllPrograms, counted});
+    REQUIRE(after.inv.evidence.size() == 16);
+    CHECK(rows_with(after.inv, "tar.exe") == 1);
+    // a short count is shown whole, and one that only repeats rows adds the count alone
+    const std::string tar = "process.executable";
+    const auto few = run_on(long_log(), {call("count", json::array({eq(tar, "C:\\Windows\\tar.exe")}))});
+    CHECK(few.inv.evidence.size() == 2);
+    const auto again = run_on(long_log(), {call("search", json::array({eq(tar, "C:\\Windows\\tar.exe")})), call("count", json::array({eq(tar, "C:\\Windows\\tar.exe")}))});
+    CHECK(again.inv.evidence.size() == 2);
+    CHECK(holds(again.results[1], "the rows of these events are above"));
+    CHECK(run_on(long_log(), {counted}, kWithoutRare).inv.evidence.size() == 1);
+}
+
+TEST_CASE("a_long_group_by_shows_its_rarest_values_too") {
+    std::vector<std::string> l;
+    for (int i = 0; i < 12; ++i)
+        for (int k = 0; k < 12 - i; ++k) l.push_back(ssh(k, "Failed password for root from 10.0.3." + std::to_string(100 + i)));
+    const auto idx = index_of(l);
+    const std::string by_ip = call("group_by", json::array({eq("event.action", "failed_password")}), "source.ip");
+    const auto r = run_on(idx, {by_ip});
+    REQUIRE(r.inv.evidence.size() == 10);
+    for (int i : {0, 1, 2, 3, 4, 7, 8, 9, 10, 11}) CHECK(rows_with(r.inv, "10.0.3." + std::to_string(100 + i)) == 1);
+    CHECK(holds(r.results[0], "10 of 12 rows"));
+    CHECK(rows_with(run_on(idx, {by_ip}, kWithoutRare).inv, "10.0.3.111") == 0);
+}
+
+TEST_CASE("a_result_that_is_not_cut_is_told_as_before") {
+    const std::string starts = call("search", json::array({eq("event.code", "1")}));
+    CHECK(run_on(long_log(), {starts}).results == run_on(long_log(), {starts}, kWithoutRare).results);
+}
+
+TEST_CASE("a_run_with_rare_rows_is_rebuilt_as_it_was_shown") {
+    const std::vector<std::string> calls = {kAllPrograms, call("count", json::array({in("event.code", {"1", "3"})})),
+                                            call("group_by", json::array({eq("event.code", "3")}), "destination.ip")};
+    for (const std::string& help : {std::string("all"), kWithoutRare}) {
+        const auto rec = to_json(run_on(long_log(), calls, help).inv);
+        const auto again = recheck(long_log(), rec);
+        CHECK(again.mismatch == "");
+        CHECK(again.evidence_matches);
+    }
 }

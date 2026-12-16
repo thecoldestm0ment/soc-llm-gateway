@@ -180,12 +180,21 @@ function droppedNote(s) {
     ((s.dropped_values || []).length ? ` <span class="step-err">dropped ${list(s.dropped_values)} (no such value in this log)</span>` : "");
 }
 
+// Which rows of a longer result these are; "" when it is whole, or recorded before this was kept.
+function rowsCut(s) {
+  const shown = s.tool === "count" ? s.rows - 1 : s.rows;
+  if (!s.rows_all || shown >= s.rows_all) return "";
+  if (shown === 0) return "the count; its rows are in earlier steps";
+  return s.tool === "count" ? `the count and ${shown} of its ${s.rows_all} rows` : `${shown} of ${s.rows_all} rows`;
+}
+
 function stepNote(s) {
   if (s.error) return `<span class="step-err">refused: ${esc(s.error)}</span>`;
   if (s.repeats) return `<span class="step-err">same as step ${s.repeats}, not run again</span>`;
   if (s.already_shown) return `<span class="meta">not run: the model was told each host's events at the start</span>` + droppedNote(s);
   if (s.tool === "finish") return "finished";
   return `${s.total} events` + (s.rows ? `, rows ${refs(Array.from({length: s.rows}, (_, k) => s.first_row + k))}` : "") +
+    (rowsCut(s) ? ` <span class="meta">(${rowsCut(s)})</span>` : "") +
     (s.outside_window ? ` <span class="step-err">outside the investigation window</span>` : "") +
     ((s.file_names || []).length ? ` <span class="meta">read ${esc(s.file_names.map(f => `${f.field} ${f.op} ${f.values.join(", ")}`).join("; "))} as a file name, in any folder</span>` : "") +
     droppedNote(s) +
@@ -222,7 +231,7 @@ function investigationMarkdown(j) {
     (stopNote(j) ? `\n**${stopNote(j)}**\n` : "") +
     `\nThe gateway ran every step and kept the rows it returned as evidence; facts marked "checked" had their IOCs, names, counts, numbers and times matched to the rows they cite.\n`;
   m += `\n## Steps\n\n| # | tool | why | query | result |\n| --- | --- | --- | --- | --- |\n` +
-    j.steps.map(s => `| ${s.n} | ${s.tool}${s.field ? " by " + s.field : ""} | ${cell(s.why)} | ${cell(describe(s.query))} | ${cell((s.error ? "refused: " + s.error : s.repeats ? "repeat of " + s.repeats : s.already_shown ? "not run: each host's events were given at the start" : s.tool === "finish" ? "finished" : s.total + " events, rows " + (s.rows ? s.first_row + "-" + (s.first_row + s.rows - 1) : "none")) + (s.outside_window ? "; outside the investigation window" : ""))} |`).join("\n") + "\n";
+    j.steps.map(s => `| ${s.n} | ${s.tool}${s.field ? " by " + s.field : ""} | ${cell(s.why)} | ${cell(describe(s.query))} | ${cell((s.error ? "refused: " + s.error : s.repeats ? "repeat of " + s.repeats : s.already_shown ? "not run: each host's events were given at the start" : s.tool === "finish" ? "finished" : s.total + " events, rows " + (s.rows ? s.first_row + "-" + (s.first_row + s.rows - 1) + (rowsCut(s) ? ` (${rowsCut(s)})` : "") : "none")) + (s.outside_window ? "; outside the investigation window" : ""))} |`).join("\n") + "\n";
   m += j.evidence.length ? findingsMarkdown(j.summary) : `\n## Findings\n\nThe steps returned no evidence rows, so there is nothing to write findings from.\n`;
   if ((j.not_found || []).length) m += `\n## Not found\n\nWhat the steps searched for and the log does not show. It covers only these searches, and only what this log records.\n\n` +
     j.not_found.map(n => `- ${n.sure ? "[no match]" : "[unclear]"} ${n.text} (step ${n.step})`).join("\n") + "\n";

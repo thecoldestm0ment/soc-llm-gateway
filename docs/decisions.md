@@ -529,3 +529,49 @@ injection, time, report and investigation. Code versions of the GPU runs: M2.2, 
   - Without a goal that gets worse, at least 6 must get better for p < 0.05; with 4 worse, 13 must.
   - Two models on the same 36 goals are not 72 independent samples.
   - The goals, and the reference calls that check them, were written by models of one family.
+
+## 29. A long result also shows its rarest rows (M4, not yet run on a GPU)
+
+- **Problem.** In the second GPU run the full help showed 40 of the 110 needed parts. 33 of the other 70 were selected
+  by a search and still not shown: 22 were merged into one row with many other events, most of them by a `count` or a
+  `group_by`, and 11 lay beyond the first 10 rows. `search` showed the 10 earliest rows, so ordinary work at the
+  start of the window filled the table. `count` was 67 of the 254 calls that ran, and 3 of them showed a needed part.
+- **Decision.** A seventh part of `PlannerHelp`, `rare_rows`. The number of rows of a `search` or a `group_by` stays 10.
+  - `search` with more than 10 rows shows the 5 earliest and, of the others, the 5 rarest, in time order.
+  - `count` adds up to 5 rows of its events, the rarest that the evidence does not hold already.
+  - `group_by` with more than 10 values shows the 5 most frequent and the 5 rarest.
+  - The planner is told how many rows there are, and which of them it sees.
+- **Rare** is counted by the gateway, without an LLM (`Rarity`): the events of the whole log with the same program (for a
+  process start, the rarer of the program and its parent), login user, address of a failed login, or event code. The
+  whole log and not the window, because a record does not keep the window and `recheck` must rebuild the same rows.
+- **Alternatives**, estimated on the recorded calls before building (needed parts shown with all help; second run of
+  110, first run of 60):
+
+  | rows shown | second run | first run |
+  | --- | --- | --- |
+  | 10 earliest (as it was) | 40 | 16 |
+  | 20 earliest | 43 | 19 |
+  | 10 rarest | 42 | 20 |
+  | 5 earliest and 5 rarest | 42 | 19 |
+  | the same, and 5 rare rows for a count | 47 | 21 |
+  | the same, and 5 + 5 for `group_by` (chosen) | 49 | 22 |
+
+  The 10 rarest alone lose an attack at the start of a log: on a real log kept outside the repository, 4 rows of
+  the attack's programs instead of 7.
+- **Estimate (offline).** The recorded calls of both GPU runs (432 investigations) through the loop as built:
+  - with the help each run had, every row is as recorded;
+  - with the part added, the parts shown go from 25 to 34, 36 to 54 and 40 to 50 (`none`, `before`, `all` of the second
+    run), and from 12 to 16, 16 to 22 and 15 to 21 (`none`, `all`, `no_drop` of the first);
+  - one part is lost, in two settings of the first run: five failed logins from one address, behind rows of one or two
+    events;
+  - the evidence of `all` in the second run grows from 899 to 1,111 rows.
+- **Real log** (the same one, about 144,000 events). Eight searches show at least as many rows of the attack's programs
+  as before; over the whole log, 4 instead of 0. A count over the whole log takes 0.9 s instead of 0.5 s.
+- **Scope.** Investigations that ask the planner. Playbooks and the report do not change, and `--planner-help none` is
+  still the M3 loop. `tools/run_eval.sh` now names the parts of `all`, so it still runs the comparison of decision 28.
+- **Limits.**
+  - It was chosen on the results of both goal sets, so neither can show that it helps. That needs new goals and a GPU
+    run.
+  - The replay keeps the recorded calls. What the models ask next once they see other rows is not known.
+  - More rare rows may raise false suspicion on goals whose answer is "none".
+  - 37 of the 70 parts were never selected by a search. This does not help them.

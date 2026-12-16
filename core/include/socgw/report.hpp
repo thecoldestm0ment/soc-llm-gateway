@@ -12,6 +12,7 @@
 #include <span>
 #include <string>
 #include <string_view>
+#include <unordered_map>
 #include <utility>
 #include <vector>
 
@@ -53,6 +54,24 @@ struct ReportLimits {
 // kind; `cut` (if given) gets the rows over the cap per kind.
 std::vector<EvidenceRow> timeline_rows(const Index& idx, std::span<const uint32_t> ids, const ReportLimits& lim,
                                        std::vector<std::pair<std::string, size_t>>* cut = nullptr);
+
+// How common a timeline row is in the whole log: by its program (a process start also by its parent),
+// the user of a login, the address of a failed one, or the event code (or action) of any other event.
+class Rarity {
+public:
+    explicit Rarity(const Index& idx);
+    // Events of the log with the rarest of the row's names (the row comes from the same index).
+    size_t events_like(const EvidenceRow& row) const;
+
+private:
+    const Index* idx_;
+    std::unordered_map<std::string, size_t> events_;
+};
+
+// At most `first + rarest` of `rows`, in their order: the first ones, then of the others those with the
+// fewest events like them (then of fewer events, then earlier).
+std::vector<EvidenceRow> first_and_rarest(std::vector<EvidenceRow> rows, size_t first, size_t rarest,
+                                          const Rarity& rarity);
 
 struct IocRow {
     std::string value;                // lowercase
