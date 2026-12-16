@@ -1,0 +1,57 @@
+{
+ "scenario": "stolen_key",
+ "story": "A fake clipboard manager, clipshelf.exe, copies m.novak's SSH key on LT-NOVAK and talks to 203.0.113.118. That address then logs in to edge-gw1 as mnovak with the key, without a failed try, and goes on to db-pg1.",
+ "window": [
+  "2026-11-24 13:00",
+  "2026-11-24 17:00"
+ ],
+ "lines": 598,
+ "parts": {
+  "foreign_login": [
+   267,
+   315
+  ],
+  "foreign_account": [
+   267,
+   315
+  ],
+  "home_login": [
+   71,
+   481
+  ],
+  "hop": [
+   328
+  ],
+  "key_copy": [
+   107
+  ],
+  "clip_net": [
+   111,
+   151,
+   178,
+   266,
+   370
+  ]
+ },
+ "marks": {
+  "foreign_login": [
+   "203.0.113.118"
+  ],
+  "foreign_account": [
+   "mnovak"
+  ],
+  "home_login": [
+   "172.20.30.15",
+   "LT-NOVAK"
+  ],
+  "hop": [
+   "db-pg1"
+  ],
+  "key_copy": [
+   "id_ed25519"
+  ],
+  "clip_net": [
+   "203.0.113.118"
+  ]
+ }
+}

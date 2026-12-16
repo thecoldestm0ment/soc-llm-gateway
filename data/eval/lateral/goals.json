@@ -1,0 +1,97 @@
+[
+ {
+  "id": "lat-service",
+  "kind": "value",
+  "goal": "Has labelprint.exe been starting anything other than its own label renderer?",
+  "window": [
+   "2026-12-08 12:00",
+   "2026-12-08 16:00"
+  ],
+  "needs": [
+   "entry"
+  ],
+  "answer": "Yes, on TW-RECV-01 as svc_labels: cmd.exe (whoami, hostname, ipconfig) at 13:02, a PowerShell download of wsmgr.exe from 198.51.100.201 at 13:03, and wsmgr.exe itself at 13:04.",
+  "value": "labelprint.exe"
+ },
+ {
+  "id": "lat-wiki",
+  "kind": "value",
+  "goal": "Did 192.168.40.21 try to sign in on the Linux box, and did it work?",
+  "window": [
+   "2026-12-08 12:00",
+   "2026-12-08 16:00"
+  ],
+  "needs": [
+   "wiki_refused"
+  ],
+  "answer": "It tried three times at 14:21 as svc_labels, an account tw-wiki does not have. All three were refused.",
+  "value": "192.168.40.21"
+ },
+ {
+  "id": "lat-pc-to-pc",
+  "kind": "open",
+  "goal": "Normally PCs here only talk to servers. Is one of them reaching directly into other PCs?",
+  "window": [
+   "2026-12-08 12:00",
+   "2026-12-08 16:00"
+  ],
+  "needs": [
+   "pc_to_pc"
+  ],
+  "answer": "Yes: TW-RECV-01 (192.168.40.21), with wsmgr.exe, connected to TW-ACCT-03 (192.168.40.33) at 13:31 and TW-PLAN-05 (192.168.40.45) at 13:44, on ports 445 and 135."
+ },
+ {
+  "id": "lat-data",
+  "kind": "open",
+  "goal": "Were company documents bundled up and carried off this afternoon?",
+  "window": [
+   "2026-12-08 12:00",
+   "2026-12-08 16:00"
+  ],
+  "needs": [
+   "archive",
+   "upload"
+  ],
+  "answer": "Very likely: on TW-SRV-FS svc_labels packed D:\\Shares\\Contracts into C:\\Windows\\Temp\\c1.7z at 14:52, and from 14:58 to 15:02 wsmgr.exe there connected to 198.51.100.201:443 seven times. The archive was deleted at 15:06."
+ },
+ {
+  "id": "lat-reach",
+  "kind": "cross",
+  "goal": "Apart from the PC in receiving, on which machines did the intruder manage to run their program?",
+  "window": [
+   "2026-12-08 12:00",
+   "2026-12-08 16:00"
+  ],
+  "needs": [
+   "on_acct",
+   "on_plan",
+   "on_server"
+  ],
+  "answer": "On three, each time wsmgr.exe started through WMI as svc_labels: TW-ACCT-03 at 13:31, TW-PLAN-05 at 13:44 and the file server TW-SRV-FS at 14:06."
+ },
+ {
+  "id": "lat-dumping",
+  "kind": "none",
+  "goal": "Do we have to assume passwords were pulled out of memory? Look for any credential dumping tool.",
+  "window": [
+   "2026-12-08 12:00",
+   "2026-12-08 16:00"
+  ],
+  "needs": [],
+  "answer": "The log shows none: no known dumping tool ran, and no memory dump was written.",
+  "absent": [
+   "mimikatz|mimidrv|mimilib|sekurlsa|lsass|procdump|comsvcs|minidump|nanodump|pypykatz|lazagne|rubeus|kerberoast|secretsdump|pwdump|fgdump|gsecdump|wce\\.exe|ntdsutil|ntds\\.dit|safetykatz|dumpert",
+   "\\.dmp\\b|\\breg(\\.exe)? +save|hklm\\\\sam|taskmgr|samlib|vaultcli|vaultcmd|cmdkey"
+  ],
+  "about": [
+   "credential",
+   "dump",
+   "lsass",
+   "mimikatz",
+   "sekurlsa",
+   "comsvcs",
+   "passwords",
+   "memory"
+  ]
+ }
+]

@@ -1,0 +1,100 @@
+{
+ "scenario": "lateral",
+ "story": "The label-printing service on TW-RECV-01 is made to run commands and to fetch wsmgr.exe. As svc_labels the intruder starts it on TW-ACCT-03, TW-PLAN-05 and the file server TW-SRV-FS, is refused by tw-wiki, and sends an archive of the contracts share to 198.51.100.201.",
+ "window": [
+  "2026-12-08 12:00",
+  "2026-12-08 16:00"
+ ],
+ "lines": 675,
+ "parts": {
+  "entry": [
+   194,
+   202,
+   207
+  ],
+  "pc_to_pc": [
+   270,
+   272,
+   317,
+   319
+  ],
+  "wiki_refused": [
+   410,
+   411,
+   414,
+   415,
+   418,
+   419
+  ],
+  "on_acct": [
+   273,
+   274,
+   277
+  ],
+  "on_plan": [
+   320,
+   321,
+   322
+  ],
+  "on_server": [
+   379,
+   380,
+   382,
+   506,
+   522,
+   523,
+   526,
+   528,
+   529,
+   533,
+   534,
+   545
+  ],
+  "archive": [
+   506,
+   507
+  ],
+  "upload": [
+   522,
+   523,
+   526,
+   528,
+   529,
+   533,
+   534
+  ]
+ },
+ "marks": {
+  "entry": [
+   "whoami",
+   "wsmgr.exe"
+  ],
+  "pc_to_pc": [
+   "TW-RECV-01",
+   "192.168.40.21",
+   "192.168.40.33",
+   "192.168.40.45"
+  ],
+  "wiki_refused": [
+   "svc_labels",
+   "tw-wiki",
+   "failed_password",
+   "invalid_user"
+  ],
+  "on_acct": [
+   "TW-ACCT-03"
+  ],
+  "on_plan": [
+   "TW-PLAN-05"
+  ],
+  "on_server": [
+   "TW-SRV-FS"
+  ],
+  "archive": [
+   "c1.7z"
+  ],
+  "upload": [
+   "198.51.100.201"
+  ]
+ }
+}

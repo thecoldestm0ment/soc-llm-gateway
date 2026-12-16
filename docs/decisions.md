@@ -339,3 +339,88 @@ injection, time, report and investigation. Code versions of the GPU runs: M2.2, 
   - auth, Llama: three empty calls, then a useful one. Facts went 1 → 6 of 6.
   - Gemma kept guessing external addresses on egress despite the feedback.
   - One run per goal shows the mechanism works. It does not measure how often it does.
+
+## 22. The planner is told what the log holds (M4, not yet run on a GPU)
+
+- **Problem (M3.3).** All 10 LLM runs hit the step limit, and 21 of their 40 steps brought no new
+  event. Most of the waste came from what the planner could not know: it guessed event codes,
+  action names and addresses, and `count` answered a question about addresses with a number.
+- **Decision.** Four additions, each of which can be switched off (`PlannerHelp`,
+  `socgw-investigate --planner-help`):
+  - `overview`: the goal message lists the window's hosts, event codes and sshd actions with
+    their event counts. No user names: whoever tries to log in writes them.
+  - `drop_values`: a condition is dropped when its value is nowhere in the log, nor in the goal,
+    nor among the values the prompt lists. The planner is told. Unlike decision 20, a call never
+    loses its last condition.
+  - `count_tops`: `count` also names the most frequent hosts, addresses, users and programs.
+  - `hints`: an empty `group_by` table says which field is missing and which ones the events
+    have; values of an `in` that match nothing are named; `eq` with several values is read as `in`.
+- **Estimate (offline).** The recorded M3.3 calls, run again by the new loop, put 15 of the 20
+  needed parts in front of the planner instead of 12, and 6 calls find nothing instead of 11. With
+  everything off, all 26 recorded LLM runs of M3 give the same evidence rows as before. The same
+  calls were replayed, so this does not show what the models would do with the new messages.
+- **Risk.** Dropping a condition widens the result, so its rows can answer another question than
+  the call asked. The message, the steps table and, since decision 24, the report and the findings
+  prompt name the dropped condition. On a large log, a made-up number is likely to occur somewhere (a port, a
+  process ID); it is then kept, and the zero-result feedback says where it occurs.
+- **Not covered.** A reversed direction (the attacker's address as the destination), and a planner
+  that does not call `finish` once it has the evidence.
+
+## 23. The planner help is measured on new logs, with the goals and the scoring fixed first (M4)
+
+- **Problem.** Decision 22 was designed from the failures on the five demo goals. An improvement on
+  the same goals would prove little. They also hold no goal whose right answer is "none", and that
+  is where dropping conditions can do harm.
+- **Decision.** `data/eval` holds four new synthetic logs with six goals each
+  (`tools/make_eval_logs.py`; checked by `problems` in `tools/eval_log.py`):
+  - `stolen_key`, `bad_installer` and `lateral` are incidents; on `quiet_day` nothing bad happens.
+  - 7 goals start from a value, 7 are open, 4 need two or more hosts, and 6 ask about something that
+    did not happen. Of those 6, three name a value and three only describe the activity.
+  - The goals were written by a separate agent told only which tools the assistant has, not
+    the fixes or the earlier failures. The answers were then checked against the raw logs by other code.
+  - Every goal that needs parts can be answered in at most 4 calls, with the help off and on.
+- **Measures, fixed before the first GPU run** (`tools/investigate_compare.py`):
+  - Main: needed parts shown, 30 per model over 18 goals. A part is shown when a row is mostly about it
+    and the row's text names it. "Found" and "focused" (decision 19) also counted a bare "17 events".
+  - Goals are compared in pairs, help off against on, with an exact sign test over the goals that
+    changed.
+  - The six "none" goals: what the report says, read without knowing the model or the setting. The main
+    count is false claims (it says the thing happened). No findings at all is counted apart, neither
+    right nor wrong. The lines of decision 24 ("not found") are part of what is read; they were added, and
+    the keyword lists for the rough verdict extended, before any model ran on these goals.
+- **Settings** (`tools/run_eval.sh`): no help, all help, and all help but `drop_values`.
+- **Known before the run.** For the three "none" goals that name no value, a correct query with a value of
+  its own (port 3389, `mimikatz`, `xmrig`) finds 0 events without the help. With it, the condition is dropped and
+  259, 91 and 48 unrelated events come back. Since decision 24 the
+  report says in every setting that the value is nowhere in the log, so what is left to measure is
+  whether the unrelated rows lead the findings model to a false claim.
+- **Limits.**
+  - Two models on the same 18 goals are not 36 independent samples.
+  - Without a goal that gets worse, at least 6 must get better for p < 0.05.
+  - The logs are synthetic, and the overview lists every host because there are at most 6.
+
+## 24. The gateway reports what the searches did not find (M4, not yet run on a GPU)
+
+- **Problem.** An investigation whose searches all matched nothing had no evidence rows, so no findings
+  were written: the page ended empty, although "this log has none" was the answer. And when a
+  condition had been dropped (decision 22), the findings model saw the wider rows without knowing it.
+- **Decision.** The gateway writes a `not_found` list from the steps, without the LLM. Each entry names its
+  step, and whether the search settles anything (`sure`):
+  - sure: the value is in no field and no raw line ("nowhere in this log"), or every value is in the log
+    but no event meets all the conditions ("no event matches ...").
+  - not sure: the value is in the log but not where the step looked (a file name where the field holds a
+    path), no event has the field, the value is empty, or it is an `event.action` the gateway never
+    writes. The recorded runs held such a case: `login_failure` matches nothing in a log full of failed
+    logins.
+- The page and its Markdown show the list under "Not found". The findings prompt gets it as data, with the
+  request not to contradict it. With no rows the findings model is still not asked.
+- **Not a part of `PlannerHelp`.** It applies to every setting and to playbooks. The planner's messages and the
+  evidence rows do not change: all 26 recorded M3 runs still give the same rows with the help off.
+  The findings prompt does change, so findings are no longer comparable with M3's.
+- **Checked.** Every "nowhere in this log" in the replayed M3 runs and in the reference calls of decision 23
+  (48) was compared with the raw lines by separate code; none was false. With a stand-in server that
+  answers with the reference calls, the six "none" goals now end in "says none" under all three settings;
+  before, they ended with no findings unless unrelated rows came back.
+- **Limits.** "Not found" covers the searches that were made and what the log records, not whether the thing
+  happened. A value the planner made up is reported too ("4688 is nowhere in this log"): true, but it may
+  not answer the goal. A prefix like `10.0.0.0` is compared as text, not as a network.

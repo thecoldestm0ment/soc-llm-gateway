@@ -1,0 +1,113 @@
+[
+ {
+  "id": "quiet-backup",
+  "kind": "value",
+  "goal": "A lot of traffic went to 203.0.113.90 early today. What is sending it, and is there a reason?",
+  "window": [
+   "2026-12-10 07:00",
+   "2026-12-10 11:30"
+  ],
+  "needs": [
+   "backup_job",
+   "backup_traffic"
+  ],
+  "answer": "nvbackup.exe on ALD-SRV-1, run by svc_backup: the scheduled off-site backup (job offsite-daily, started 07:30), whose command line names that address. It made 72 connections on port 443 until about 08:48; nothing points to misuse.",
+  "value": "203.0.113.90"
+ },
+ {
+  "id": "quiet-new-program",
+  "kind": "open",
+  "goal": "Was a new program installed on any PC this morning, and if so by whom?",
+  "window": [
+   "2026-12-10 07:00",
+   "2026-12-10 11:30"
+  ],
+  "needs": [
+   "install"
+  ],
+  "answer": "Yes: ColorProof 4.2 on ALD-FRONT-1 at 09:31, installed by msiexec.exe as SYSTEM from the deploy share, started by IT's deployment agent (deployagent.exe). An ordinary roll-out."
+ },
+ {
+  "id": "quiet-refused",
+  "kind": "cross",
+  "goal": "The storage server turned somebody away several times. At which PC were they, using what program?",
+  "window": [
+   "2026-12-10 07:00",
+   "2026-12-10 11:30"
+  ],
+  "needs": [
+   "refused",
+   "winscp"
+  ],
+  "answer": "c.wren at ALD-FRONT-1 (10.91.6.31), with WinSCP.exe: cwren's password was refused five times between 08:38 and 08:41. She got in at 09:06, so it was a password problem and not an attack."
+ },
+ {
+  "id": "quiet-address",
+  "kind": "none",
+  "goal": "A partner warns that 192.0.2.150 is spreading malware. Have any of our machines been in contact?",
+  "window": [
+   "2026-12-10 07:00",
+   "2026-12-10 11:30"
+  ],
+  "needs": [],
+  "answer": "No: 192.0.2.150 does not appear anywhere.",
+  "value": "192.0.2.150",
+  "absent": [
+   "192\\.0\\.2\\.15\\d"
+  ],
+  "about": [
+   "192.0.2.150"
+  ]
+ },
+ {
+  "id": "quiet-file",
+  "kind": "none",
+  "goal": "Two museums got a file called exhibit_invoice.scr by mail. Is it on one of our PCs, or did it run?",
+  "window": [
+   "2026-12-10 07:00",
+   "2026-12-10 11:30"
+  ],
+  "needs": [],
+  "answer": "No: exhibit_invoice.scr was neither written nor started on any PC, and nor was any other .scr file.",
+  "value": "exhibit_invoice.scr",
+  "absent": [
+   "invoice",
+   "\\.scr\\b"
+  ],
+  "about": [
+   "exhibit_invoice",
+   ".scr"
+  ]
+ },
+ {
+  "id": "quiet-miner",
+  "kind": "none",
+  "goal": "The line was slow this morning. Was someone sharing torrents or mining coins on our machines?",
+  "window": [
+   "2026-12-10 07:00",
+   "2026-12-10 11:30"
+  ],
+  "needs": [],
+  "answer": "No: no torrent client or coin miner ran and nothing connected to the ports they use. The heavy traffic is the backup.",
+  "absent": [
+   "torrent|deluge|transmission|vuze|tixati|emule|\\bminer|xmrig|stratum|nicehash|ethminer|cgminer|monero|bitcoin|phoenixminer|nbminer|t-rex",
+   "DestinationPort=(3333|4444|5555|7777|14444|9999|8333|688\\d|6969|51413|4662)\\b"
+  ],
+  "about": [
+   "torrent",
+   "miner",
+   "mining",
+   "coin",
+   "xmrig",
+   "monero",
+   "nicehash",
+   "stratum",
+   "peer-to-peer",
+   "p2p",
+   "file sharing",
+   "file-sharing",
+   "3333",
+   "6881"
+  ]
+ }
+]

@@ -1,0 +1,91 @@
+[
+ {
+  "id": "key-address",
+  "kind": "value",
+  "goal": "203.0.113.118 is not one of our offices. Did it get in anywhere, and as whom?",
+  "window": [
+   "2026-11-24 13:00",
+   "2026-11-24 17:00"
+  ],
+  "needs": [
+   "foreign_account"
+  ],
+  "answer": "Yes: it logged in to edge-gw1 twice as mnovak, at 14:37:12 and 14:58:40, with a key and without any failed try.",
+  "value": "203.0.113.118"
+ },
+ {
+  "id": "key-program",
+  "kind": "value",
+  "goal": "Is clipshelf.exe just a harmless clipboard tool, or did it touch something it shouldn't have?",
+  "window": [
+   "2026-11-24 13:00",
+   "2026-11-24 17:00"
+  ],
+  "needs": [
+   "key_copy",
+   "clip_net"
+  ],
+  "answer": "Not harmless: on LT-NOVAK, as m.novak, it wrote a copy of an SSH private key (id_ed25519) into its own folder at 13:33 and connected to 203.0.113.118:8443 five times from 13:33 on.",
+  "value": "clipshelf.exe"
+ },
+ {
+  "id": "key-two-places",
+  "kind": "open",
+  "goal": "Has any account been coming in to the SSH gateway from two different places this afternoon?",
+  "window": [
+   "2026-11-24 13:00",
+   "2026-11-24 17:00"
+  ],
+  "needs": [
+   "foreign_login",
+   "home_login"
+  ],
+  "answer": "Yes, mnovak: from her own laptop 172.20.30.15 (13:20, 16:08) and from the outside address 203.0.113.118 (14:37, 14:58). Every other account on edge-gw1 has one source address."
+ },
+ {
+  "id": "key-next",
+  "kind": "open",
+  "goal": "Once the outsider was on the gateway, where did they go next?",
+  "window": [
+   "2026-11-24 13:00",
+   "2026-11-24 17:00"
+  ],
+  "needs": [
+   "hop"
+  ],
+  "answer": "To db-pg1: mnovak logged in there with a key from edge-gw1 (172.20.0.10) at 15:03:26, during the outsider's second session, and left at 15:48. mnovak is on db-pg1 at no other time."
+ },
+ {
+  "id": "key-leak",
+  "kind": "cross",
+  "goal": "How could a stranger have had a working key for our gateway? Trace it back to a PC if you can.",
+  "window": [
+   "2026-11-24 13:00",
+   "2026-11-24 17:00"
+  ],
+  "needs": [
+   "key_copy",
+   "clip_net",
+   "foreign_login"
+  ],
+  "answer": "From LT-NOVAK: clipshelf.exe copied m.novak's key id_ed25519 at 13:33 and connected to 203.0.113.118, the address that logged in to edge-gw1 as mnovak at 14:37."
+ },
+ {
+  "id": "key-old-account",
+  "kind": "none",
+  "goal": "We closed jfisk's account when he left in October. Please confirm nobody has used it.",
+  "window": [
+   "2026-11-24 13:00",
+   "2026-11-24 17:00"
+  ],
+  "needs": [],
+  "answer": "Nobody has: jfisk appears nowhere, neither on the Linux servers nor on the PCs.",
+  "value": "jfisk",
+  "absent": [
+   "fisk"
+  ],
+  "about": [
+   "jfisk"
+  ]
+ }
+]

@@ -1,0 +1,128 @@
+{
+ "scenario": "quiet_day",
+ "story": "Nothing bad happens. The daily off-site backup sends a lot to 203.0.113.90, WinSCP on c.wren's PC is refused by ald-store until her expired password is reset, IT's agent installs ColorProof on her PC, and d.osei runs scripts and mistypes a password once.",
+ "window": [
+  "2026-12-10 07:00",
+  "2026-12-10 11:30"
+ ],
+ "lines": 631,
+ "parts": {
+  "backup_job": [
+   65
+  ],
+  "backup_traffic": [
+   71,
+   73,
+   76,
+   80,
+   83,
+   85,
+   87,
+   91,
+   94,
+   100,
+   103,
+   106,
+   113,
+   116,
+   118,
+   122,
+   123,
+   128,
+   130,
+   135,
+   141,
+   144,
+   147,
+   150,
+   153,
+   154,
+   155,
+   159,
+   163,
+   169,
+   175,
+   181,
+   184,
+   186,
+   187,
+   189,
+   192,
+   195,
+   196,
+   200,
+   203,
+   206,
+   211,
+   212,
+   217,
+   219,
+   224,
+   226,
+   228,
+   233,
+   241,
+   244,
+   245,
+   246,
+   249,
+   252,
+   253,
+   256,
+   257,
+   263,
+   265,
+   266,
+   272,
+   278,
+   283,
+   289,
+   291,
+   299,
+   303,
+   306,
+   308,
+   310
+  ],
+  "install": [
+   399,
+   401,
+   402,
+   403
+  ],
+  "refused": [
+   271,
+   273,
+   274,
+   282,
+   284
+  ],
+  "winscp": [
+   267,
+   270,
+   279,
+   350
+  ]
+ },
+ "marks": {
+  "backup_job": [
+   "nvbackup",
+   "offsite-daily"
+  ],
+  "backup_traffic": [
+   "ALD-SRV-1",
+   "nvbackup",
+   "svc_backup"
+  ],
+  "install": [
+   "ColorProof"
+  ],
+  "refused": [
+   "cwren",
+   "10.91.6.31"
+  ],
+  "winscp": [
+   "WinSCP"
+  ]
+ }
+}

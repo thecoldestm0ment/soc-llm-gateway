@@ -24,6 +24,15 @@
    103
   ]
  },
+ "marks": {
+  "scan": [
+   "203.0.113.45"
+  ],
+  "script": [
+   "itagent.exe",
+   "svc_inventory"
+  ]
+ },
  "scanner": {
   "ip": "203.0.113.45",
   "failed_password": 12,

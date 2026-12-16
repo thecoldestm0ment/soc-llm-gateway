@@ -1,0 +1,80 @@
+{
+ "scenario": "bad_installer",
+ "story": "s.oduya downloads and runs PdfMergeSetup.exe on DESK-114. It writes pdfmerge.exe and an unsigned DLL in C:\\Users\\Public\\Libraries, and adds a scheduled task; every 30 minutes the program loads the DLL and calls 192.0.2.77. h.brandt on DESK-131 copies the setup file but never opens it.",
+ "window": [
+  "2026-12-02 08:00",
+  "2026-12-02 12:00"
+ ],
+ "lines": 562,
+ "parts": {
+  "installer_run": [
+   205,
+   206,
+   207,
+   208,
+   209,
+   211
+  ],
+  "dropped_exe": [
+   207
+  ],
+  "dropped_dll": [
+   208
+  ],
+  "task": [
+   209
+  ],
+  "odd_dll": [
+   213,
+   283,
+   353,
+   417,
+   492,
+   551
+  ],
+  "calls": [
+   214,
+   215,
+   284,
+   285,
+   354,
+   355,
+   418,
+   419,
+   494,
+   495,
+   552,
+   553
+  ],
+  "copy": [
+   387
+  ]
+ },
+ "marks": {
+  "installer_run": [
+   "DESK-114",
+   "s.oduya"
+  ],
+  "dropped_exe": [
+   "pdfmerge.exe"
+  ],
+  "dropped_dll": [
+   "mergecore.dll"
+  ],
+  "task": [
+   "PdfMerge Update Check",
+   "schtasks"
+  ],
+  "odd_dll": [
+   "mergecore.dll",
+   "Users\\Public\\Libraries"
+  ],
+  "calls": [
+   "pdfmerge.exe"
+  ],
+  "copy": [
+   "DESK-131",
+   "h.brandt"
+  ]
+ }
+}

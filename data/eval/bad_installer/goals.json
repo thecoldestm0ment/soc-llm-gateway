@@ -1,0 +1,107 @@
+[
+ {
+  "id": "inst-files",
+  "kind": "value",
+  "goal": "Which programs or libraries did PdfMergeSetup.exe put on disk, and who ran it?",
+  "window": [
+   "2026-12-02 08:00",
+   "2026-12-02 12:00"
+  ],
+  "needs": [
+   "installer_run",
+   "dropped_exe",
+   "dropped_dll"
+  ],
+  "answer": "s.oduya ran it on DESK-114 at 09:23:18. It wrote pdfmerge.exe (in her AppData\\Local\\PdfMerge) and mergecore.dll (in C:\\Users\\Public\\Libraries).",
+  "value": "PdfMergeSetup.exe"
+ },
+ {
+  "id": "inst-address",
+  "kind": "value",
+  "goal": "The firewall team asks about traffic to 192.0.2.77. What on our side is calling it?",
+  "window": [
+   "2026-12-02 08:00",
+   "2026-12-02 12:00"
+  ],
+  "needs": [
+   "calls"
+  ],
+  "answer": "Only pdfmerge.exe on DESK-114 (user s.oduya), on port 443, twice after each start: at 09:23 and then every 30 minutes until 11:53.",
+  "value": "192.0.2.77"
+ },
+ {
+  "id": "inst-autostart",
+  "kind": "open",
+  "goal": "Did anybody or anything set up a new job this morning that keeps starting by itself?",
+  "window": [
+   "2026-12-02 08:00",
+   "2026-12-02 12:00"
+  ],
+  "needs": [
+   "task"
+  ],
+  "answer": "Yes: on DESK-114 at 09:23:31 PdfMergeSetup.exe created the scheduled task \"PdfMerge Update Check\" with schtasks.exe; it starts pdfmerge.exe every 30 minutes."
+ },
+ {
+  "id": "inst-library",
+  "kind": "open",
+  "goal": "I'm looking for programs that load code from a folder where no library should be. Any today?",
+  "window": [
+   "2026-12-02 08:00",
+   "2026-12-02 12:00"
+  ],
+  "needs": [
+   "odd_dll"
+  ],
+  "answer": "Yes: pdfmerge.exe on DESK-114 loads the unsigned mergecore.dll from C:\\Users\\Public\\Libraries, six times from 09:23. All other libraries come from the Windows or Program Files folders."
+ },
+ {
+  "id": "inst-spread",
+  "kind": "cross",
+  "goal": "How far did that bogus PDF tool's setup file get: which PCs have it, and where was it opened?",
+  "window": [
+   "2026-12-02 08:00",
+   "2026-12-02 12:00"
+  ],
+  "needs": [
+   "copy",
+   "installer_run"
+  ],
+  "answer": "Two PCs: DESK-114 (s.oduya, downloaded 09:21), where it was opened at 09:23, and DESK-131 (h.brandt, copied to the desktop at 10:41), where it was never opened."
+ },
+ {
+  "id": "inst-remote-control",
+  "kind": "none",
+  "goal": "Any sign that somebody took over a screen from afar, over RDP or with one of those support tools?",
+  "window": [
+   "2026-12-02 08:00",
+   "2026-12-02 12:00"
+  ],
+  "needs": [],
+  "answer": "No: there are no remote desktop connections and no remote-control program ran on any PC.",
+  "absent": [
+   "DestinationPort=(3389|59\\d\\d|5938|6568|7070|21115|21116)\\b",
+   "mstsc|rdpclip|termsrv|anydesk|teamviewer|rustdesk|vnc|screenconnect|connectwise|splashtop|quickassist|logmein|gotoassist|ammyy|supremo|atera|dameware|radmin|msra\\.exe|remoting_host|bomgar|netsupport"
+  ],
+  "about": [
+   "rdp",
+   "remote desktop",
+   "remote-desktop",
+   "remote control",
+   "remote-control",
+   "screen",
+   "support tool",
+   "anydesk",
+   "teamviewer",
+   "vnc",
+   "rustdesk",
+   "quickassist",
+   "logmein",
+   "screenconnect",
+   "mstsc",
+   "3389",
+   "5900",
+   "5938"
+  ]
+ }
+]

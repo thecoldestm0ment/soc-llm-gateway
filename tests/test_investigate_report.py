@@ -77,6 +77,17 @@ def test_scenario_parts_and_keyword_checks(tmp_path):
     assert "- Fact: deploy logged in from 10.10.20.99." in md
 
 
+def test_what_was_not_found_is_listed(tmp_path):
+    gap = DEMO / "gap"
+    rec = {"model_id": "m", "goal_id": "gap", "mode": "llm", "stop": "finish", "steps": [], "evidence": [], "summary": {},
+           "not_found": [{"step": 1, "text": "No event matches a.", "sure": True}, {"step": 2, "text": "Not b.", "sure": False}]}
+    p = tmp_path / "r.jsonl"
+    p.write_text(json.dumps(rec) + "\n", encoding="utf-8")
+    assert ir.main(["--demo", str(gap), "--out", str(tmp_path / "report.md"), str(p)]) == 0
+    md = (tmp_path / "report.md").read_text(encoding="utf-8")
+    assert "- Not found: No event matches a." in md and "- Unclear: Not b." in md and "(no findings)" not in md
+
+
 def test_rechecked_and_unparsed_runs():
     keys = ir.key_lines(DEMO)
     rechecked = {"goal_id": "ip", "stop": "finish", "partial": False, "steps": [],
@@ -88,3 +99,32 @@ def test_rechecked_and_unparsed_runs():
     assert not ir.score(rechecked, keys)["partial"]
     empty = {"goal_id": "egress", "stop": "max_steps", "steps": [], "evidence": [], "summary": {"parsed": False}}
     assert ir.facts_cell(ir.score(empty, keys)) == "no evidence"
+
+
+def test_shown_needs_a_row_about_the_part_that_names_it():
+    gap = DEMO / "gap"
+    keys, marks = ir.key_lines(gap), ir.marks_of(gap)
+    brute = sorted(keys["brute"])
+    row = lambda text, events: {"goal_id": "gap", "steps": [], "evidence_ids": events,  # noqa: E731
+                                "evidence": [{"text": text, "events": events}]}
+    shown = lambda rec: ir.score(rec, keys, ir.goal_needs(gap), marks=marks)["shown"]  # noqa: E731
+    assert shown(row("source.ip = 10.10.20.99", brute[:4])) == {"brute": True, "disconnect": False}
+    # the row is about the failures, but its text does not say whose they are (a bare count)
+    assert not shown(row("events where event.action eq failed_password", brute[:4]))["brute"]
+    # the address is in the text, but most of the row's events are others
+    assert not shown(row("source.ip = 10.10.20.99", brute[:1] + [0, 1, 2]))["brute"]
+    # marks ignore case; without marks nothing can be said
+    unrelated = DEMO / "unrelated"
+    script = sorted(ir.key_lines(unrelated)["script"])
+    rec = {"goal_id": "unrelated", "steps": [], "evidence_ids": script,
+           "evidence": [{"text": "ITAGENT.EXE -> powershell.exe", "events": script}]}
+    assert ir.score(rec, ir.key_lines(unrelated), marks=ir.marks_of(unrelated))["shown"]["script"]
+    assert ir.score(rec, ir.key_lines(unrelated))["shown"] is None
+
+
+def test_every_part_of_the_demo_logs_has_marks_its_lines_hold():
+    for demo in (DEMO, DEMO / "gap", DEMO / "unrelated"):
+        raw = [json.loads(l)["raw"].lower() for l in (demo / "incident.jsonl").read_text(encoding="utf-8").splitlines()]
+        marks = ir.marks_of(demo)
+        for part, lines in ir.key_lines(demo).items():
+            assert marks[part] and all(any(m.lower() in raw[i] for m in marks[part]) for i in lines), part

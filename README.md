@@ -101,6 +101,8 @@ flowchart LR
     feedback, left that question open, which is right.
 - **Stops.** A run that hit the step limit, the result cap or an LLM failure is marked partial:
   its findings do not mean nothing else happened.
+- **Searches that find nothing** are listed under "Not found". The gateway writes the list from the
+  queries, not the LLM, and marks a search that settles nothing (a wrong field, say) as unclear.
 
 The LLM is not meant to beat a playbook on a scenario someone wrote one for. Its use is the
 goals nobody wrote a playbook for, with the gateway keeping it inside checked evidence.
@@ -174,9 +176,12 @@ curl -s -X POST http://127.0.0.1:8100/ask -H 'Content-Type: application/json' \
   machine, use an SSH tunnel (`ssh -L 8100:127.0.0.1:8100 <server>`), not `--host 0.0.0.0`.
 - `tools/make_demo_log.py --out data/demo` rewrites the demo mornings: the incident, `unrelated/`
   and `gap/`, each with its truth and goals.
+- `tools/make_eval_logs.py --out data/eval` rewrites the evaluation set: four more synthetic logs
+  with 24 goals, not used to design the planner (decision 23).
 - Batch runs on GPUs: `tools/run_bench_pair.sh` (S8/S6 and time sets),
-  `tools/run_investigate.sh` (investigations). Reports: `tools/bench_report.py`,
-  `tools/investigate_report.py`.
+  `tools/run_investigate.sh` (investigations), `tools/run_eval.sh` (the evaluation set under three
+  planner settings). Reports: `tools/bench_report.py`, `tools/investigate_report.py`,
+  `tools/investigate_compare.py`.
 
 ## Offline evaluation (private data)
 

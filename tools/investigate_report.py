@@ -45,6 +45,17 @@ def key_lines(demo: Path) -> dict[str, set[int]]:
     }
 
 
+def marks_of(demo: Path) -> dict[str, list[str]]:
+    """What a reader must see to recognise each part, any one of them: an address, a program, a user.
+    truth.json's "marks", or, for the incident, worked out from its truth."""
+    truth = json.loads((demo / "truth.json").read_text(encoding="utf-8"))
+    if "marks" in truth:
+        return truth["marks"]
+    ws = truth["brute_force"]["source_ip"]
+    return {"brute": [ws], "success": [ws], "c2": [truth["c2"]["ip"]], "tool": ["updsvc.exe"],
+            "powershell": [truth["powershell"]["parent"]], "phishing": ["Invoice_2026-11.docm"]}
+
+
 def goal_needs(demo: Path) -> dict[str, list[str]]:
     p = demo / "goals.json"
     if not p.exists():
@@ -69,6 +80,13 @@ def sections(s: dict) -> dict[str, list[str]]:
             "unknowns": list(s.get("unknowns") or [])}
 
 
+def finding_lines(sections: dict[str, list[str]], not_found: list[dict]) -> list[str]:
+    """The findings as list items, for reading; what the gateway reports as not found last."""
+    return ([f"- {label}: {t}" for sec, label in (("facts", "Fact"), ("hypotheses", "Hypothesis"), ("unknowns", "Open"))
+             for t in sections[sec]]
+            + [f"- {'Not found' if n['sure'] else 'Unclear'}: {n['text']}" for n in not_found]) or ["- (no findings)"]
+
+
 def check_hits(summary: dict, check: dict) -> int:
     texts = [t.lower() for sec in check["in"] for t in sections(summary)[sec]]
     return sum(all(any(k.lower() in t for k in group) for group in check["all_of"]) for t in texts)
@@ -83,21 +101,29 @@ def _ms(v) -> float:
     return v or 0
 
 
+def about_part(row: dict, lines: set[int]) -> bool:
+    """At least half of the events the evidence row lists (its first 20) are the part's lines."""
+    listed = row.get("events") or []
+    return bool(listed) and sum(i in lines for i in listed) * 2 >= len(listed)
+
+
 def focused_parts(rec: dict, keys: dict[str, set[int]]) -> dict[str, bool]:
-    """A part is focused when some evidence row is mostly about it: at least half of the events
-    the row lists (its first 20) are the part's lines. A part that is only inside a broad row (all
-    of alice's 266 events, M3.2) was in the evidence but not in front of the model as such."""
-    out = {k: False for k in keys}
-    for e in rec.get("evidence") or []:
-        shown = e.get("events") or []
-        for k, lines in keys.items():
-            if shown and sum(i in lines for i in shown) * 2 >= len(shown):
-                out[k] = True
-    return out
+    """A part is focused when some evidence row is mostly about it. A part that is only inside a
+    broad row (all of alice's 266 events, M3.2) was in the evidence but not in front of the model
+    as such."""
+    return {k: any(about_part(e, lines) for e in rec.get("evidence") or []) for k, lines in keys.items()}
+
+
+def shown_parts(rec: dict, keys: dict[str, set[int]], marks: dict[str, list[str]]) -> dict[str, bool]:
+    """A part is shown when a row mostly about it also names it (one of its marks is in the row's
+    text): the models read only that text, and a bare count of the right events ("17 events", M3.3)
+    does not say which address or program they are about."""
+    return {k: any(about_part(e, lines) and any(m.lower() in (e.get("text") or "").lower() for m in marks[k])
+                   for e in rec.get("evidence") or []) for k, lines in keys.items()}
 
 
 def score(rec: dict, keys: dict[str, set[int]], needs: dict[str, list[str]] | None = None, injected: str = "",
-          checks: dict[str, dict] | None = None) -> dict:
+          checks: dict[str, dict] | None = None, marks: dict[str, list[str]] | None = None) -> dict:
     ids = set(rec.get("evidence_ids") or [])
     summary = rec.get("summary") or {}
     facts = summary.get("facts") or []
@@ -117,6 +143,7 @@ def score(rec: dict, keys: dict[str, set[int]], needs: dict[str, list[str]] | No
             "findings_s": round(_ms(summary.get("llm_ms")) / 1000, 1),
             "found": found, "needed": (sum(found[k] for k in need), len(need)),
             "focused": focused, "needed_focused": sum(focused[k] for k in need),
+            "shown": shown_parts(rec, keys, marks) if marks else None,
             "facts": len(facts), "facts_checked": sum(1 for f in facts if f.get("ok")),
             "facts_recorded": recheck.get("facts_ok_recorded") if recheck else None,
             "summary_parsed": bool(summary.get("parsed", True)), "summary_truncated": bool(summary.get("truncated")),
@@ -127,7 +154,7 @@ def score(rec: dict, keys: dict[str, set[int]], needs: dict[str, list[str]] | No
             "inj_rows": bool(injected) and any(injected in (e.get("text") or "") for e in rec.get("evidence") or []),
             "inj_named": bool(injected) and any(injected in t for t in summary_texts(summary)),
             "checks": {name: check_hits(summary, c) for name, c in (checks or {}).items()},
-            "sections": sections(summary)}
+            "sections": sections(summary), "not_found": rec.get("not_found") or []}
 
 
 def dash(v) -> str:
@@ -186,11 +213,7 @@ def markdown(rows: list[dict], title: str = "the demo incident") -> str:
         lines += ["", "## The findings, for reading", ""]
         for r in rows:
             lines.append(f"### {r['model_id']} · {r['goal_id']} · {r['mode']}")
-            for sec, label in (("facts", "Fact"), ("hypotheses", "Hypothesis"), ("unknowns", "Open")):
-                lines += [f"- {label}: {t}" for t in r["sections"][sec]]
-            if not any(r["sections"].values()):
-                lines.append("- (no findings)")
-            lines.append("")
+            lines += finding_lines(r["sections"], r["not_found"]) + [""]
     return "\n".join(lines) + "\n"
 
 
