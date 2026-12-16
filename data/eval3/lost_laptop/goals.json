@@ -1,0 +1,94 @@
+[
+ {
+  "id": "lost-open-e",
+  "kind": "value",
+  "goal": "TGA-LAP-09 was reported lost on Friday. Which documents have been opened on it today?",
+  "window": [
+   "2026-11-09 11:30",
+   "2026-11-09 15:30"
+  ],
+  "needs": [
+   "reserves",
+   "bidders"
+  ],
+  "answer": "The reserve prices (\\\\tga-files\\consign\\Reserves_Nov.xlsx, in Excel at 13:14) and the phone bidders (\\\\tga-files\\clients\\Phone_bids_212.docx, in Word at 13:21); consignment contracts were also copied at 13:40.",
+  "value": "TGA-LAP-09"
+ },
+ {
+  "id": "lost-room-e",
+  "kind": "value",
+  "goal": "10.107.40.77 belongs to the wireless network of our public viewing rooms. What computer had it this afternoon, and was it let in to any of the servers?",
+  "window": [
+   "2026-11-09 11:30",
+   "2026-11-09 15:30"
+  ],
+  "needs": [
+   "room_machine",
+   "archive_login"
+  ],
+  "answer": "TGA-LAP-09, from 13:05 to 14:20. It was let in to tga-archive as mthorsen with a key at 13:33, for 19 minutes (it also reached the file share 10.107.2.5).",
+  "value": "10.107.40.77"
+ },
+ {
+  "id": "lost-boss-e",
+  "kind": "open",
+  "goal": "After lunch, did someone fail to get into an account that is not their own?",
+  "window": [
+   "2026-11-09 11:30",
+   "2026-11-09 15:30"
+  ],
+  "needs": [
+   "other_account"
+  ],
+  "answer": "Yes: five wrong passwords for vestenmark on tga-archive at 13:55-13:58 from 10.107.40.77, typed in ssh.exe on TGA-LAP-09, where mthorsen is signed in. None worked."
+ },
+ {
+  "id": "lost-copy-e",
+  "kind": "open",
+  "goal": "Have agreements with our consignors been duplicated from the file share onto a computer's own disk?",
+  "window": [
+   "2026-11-09 11:30",
+   "2026-11-09 15:30"
+  ],
+  "needs": [
+   "contracts"
+  ],
+  "answer": "Yes: at 13:40 Robocopy.exe on TGA-LAP-09 (mthorsen) copied \\\\tga-files\\consign\\Contracts to C:\\Users\\mthorsen\\Music\\c, six PDF files."
+ },
+ {
+  "id": "lost-owner-e",
+  "kind": "cross",
+  "goal": "Marit Thorsen's laptop is missing, yet her account is busy on it this afternoon. Could that simply be Marit herself, or was she working somewhere else at that moment?",
+  "window": [
+   "2026-11-09 11:30",
+   "2026-11-09 15:30"
+  ],
+  "needs": [
+   "laptop_used",
+   "owner_elsewhere"
+  ],
+  "answer": "It is hardly her: while her account is used on TGA-LAP-09 (13:05 to 14:20) it is also in steady use on the loan machine TGA-LOAN-02, where she signed in at 11:34."
+ },
+ {
+  "id": "lost-stick-e",
+  "kind": "none",
+  "goal": "Did anybody carry files away on a memory stick or some other removable drive?",
+  "window": [
+   "2026-11-09 11:30",
+   "2026-11-09 15:30"
+  ],
+  "needs": [],
+  "answer": "There is no sign of it: no program, command or created file uses any drive but C: and the file share.",
+  "absent": [
+   "(=|[ \\\"])[ABD-Z]:\\\\",
+   "usbstor|removable|wpdshext|usb"
+  ],
+  "about": [
+   "usb",
+   "removable",
+   "memory stick",
+   "stick",
+   "drive"
+  ]
+ }
+]

@@ -1,0 +1,67 @@
+{
+ "scenario": "test_account",
+ "story": "The supplier's left-over account crownsoft-test is used from the dispatch PC HDW-DISP2 (nkaspar) on hdw-orders, from there on hdw-scans, and on HDW-MILL1, where tables are replaced and the queue service is restarted.",
+ "window": [
+  "2026-12-03 10:00",
+  "2026-12-03 14:30"
+ ],
+ "lines": 825,
+ "parts": {
+  "orders": [
+   220
+  ],
+  "scans": [
+   248
+  ],
+  "mill": [
+   342,
+   348,
+   352,
+   366,
+   396,
+   398,
+   402
+  ],
+  "replaced": [
+   348
+  ],
+  "leftover": [
+   220,
+   248
+  ],
+  "restart": [
+   398,
+   402
+  ],
+  "desk": [
+   216,
+   217
+  ]
+ },
+ "marks": {
+  "orders": [
+   "hdw-orders",
+   "10.152.32.52"
+  ],
+  "scans": [
+   "hdw-scans"
+  ],
+  "mill": [
+   "HDW-MILL1"
+  ],
+  "replaced": [
+   "crownsoft-test",
+   "sftp-server.exe"
+  ],
+  "leftover": [
+   "crownsoft-test"
+  ],
+  "restart": [
+   "MillQueueSvc"
+  ],
+  "desk": [
+   "nkaspar",
+   "HDW-DISP2"
+  ]
+ }
+}

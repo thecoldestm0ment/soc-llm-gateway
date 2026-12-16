@@ -600,3 +600,38 @@ injection, time, report and investigation. Code versions of the GPU runs: M2.2, 
   116 to 79. What matters is what the models do with the explanation, which a replay cannot show.
 - **Limits.** Most empty calls (100 of the 116) have a condition that matches nothing by itself. Many of those are
   right: the goal asks about something that is not there.
+
+## 31. The third GPU comparison: 96 new goals for decisions 29 and 30 (M4)
+
+- **Problem.** Decisions 29 and 30 were made from the results on `data/eval2`, and their estimates replay those runs. A
+  fair result needs goals that nobody used to choose them. 48 goals would also be too few. If 14
+  of 72 goal runs (36 goals with parts, two models) get better and 5 worse, the sign test shows it in 47% of such
+  comparisons; with 96 goals it does in 81%.
+- **Decision.** `data/eval3`: 16 new synthetic logs with six goals each, written by four separate agents
+  (`tools/make_eval_logs_d.py` to `_g.py`) under the rules of decision 23. Again they were told which stories and
+  names were used before, not how the assistant works or failed. Twelve logs hold an incident; on `exam_week`,
+  `stock_count`, `new_branch` and `audit_day` nothing bad happens. 28 goals start from a value, 28 are open, 16 need
+  two or more hosts, and the answer to 24 is "none". The other 72 need 117 parts.
+- **New rule for the authors.** Each log holds at least 20 ordinary things that happen once, 12 of them programs, and
+  none of them is evidence. Rare rows are what decision 29 shows, so a log where only the incident is rare would
+  flatter it.
+- **Settings** (`tools/run_eval.sh`): `before` (the six parts of `all` in decision 28), `rare` (with `rare_rows`) and
+  `all` (with `clashes` too). The checks of findings are the same in all three.
+- **Measures, fixed before any model ran on these goals.**
+  - Main: needed parts shown, `before` against `all`, goal by goal over both models, with the exact sign test of
+    decision 23. Then `before` against `rare`, and `rare` against `all`.
+  - The 24 "none" goals are read without knowing the model or the setting. Counted: reports that claim the thing
+    happened, and reports that do not say "none". More rows could mean more false suspicion.
+- **Checked before the run.**
+  - Times, addresses, names and counts in the 96 answers agree with the raw lines, read by separate code. No host and
+    no goal id is in two of the 28 logs.
+  - Reference calls written after the goals show all 117 parts in at most 4 calls per goal under each setting.
+  - The whole run was rehearsed with a stand-in server: 576 investigations, two at a time.
+  - Four parts of `lost_laptop` and `stock_count` were changed: three marks were shortened because a timeline row cuts
+    the command line inside the name, and one part that held 75 minutes of a PC's activity now holds all of it.
+- **Found while checking, not changed.** `search` words a file or DLL event by the start of its raw line, which is cut
+  before the file name. Nine parts, needed by 10 goals, can only be shown by `group_by`, mostly on `file.path` or
+  `dll.path`. This is the same in all three settings.
+- **Limits.**
+  - Two models on the same 72 goals are not 144 independent samples.
+  - The goals, and the reference calls that check them, were written by models of one family.

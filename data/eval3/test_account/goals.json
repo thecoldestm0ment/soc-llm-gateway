@@ -1,0 +1,90 @@
+[
+ {
+  "id": "test-trail-g",
+  "kind": "value",
+  "goal": "Draw up a list of the machines where crownsoft-test was active today, in the order it got to them.",
+  "window": [
+   "2026-12-03 10:00",
+   "2026-12-03 14:30"
+  ],
+  "needs": [
+   "orders",
+   "scans",
+   "mill"
+  ],
+  "answer": "hdw-orders from 11:08 (from HDW-DISP2, 10.152.32.52, after two wrong passwords), hdw-scans from 11:17 (from hdw-orders), and HDW-MILL1 from 11:46 over SFTP and again at 12:03 with a shell.",
+  "value": "crownsoft-test"
+ },
+ {
+  "id": "test-rates-g",
+  "kind": "value",
+  "goal": "The prices in rates_2027.csv on the milling controller are wrong since lunch. Under which account was that file put there, and with what?",
+  "window": [
+   "2026-12-03 10:00",
+   "2026-12-03 14:30"
+  ],
+  "needs": [
+   "replaced"
+  ],
+  "answer": "HDW-MILL1\\crownsoft-test wrote D:\\MillQueue\\rates_2027.csv at 11:47 through an SFTP session (sftp-server.exe).",
+  "value": "rates_2027.csv"
+ },
+ {
+  "id": "test-leftover-g",
+  "kind": "open",
+  "goal": "Are logins that a supplier or a project once left behind still being used on our Linux servers?",
+  "window": [
+   "2026-12-03 10:00",
+   "2026-12-03 14:30"
+  ],
+  "needs": [
+   "leftover"
+  ],
+  "answer": "Yes: crownsoft-test signed in with its password to hdw-orders at 11:08 and from there to hdw-scans at 11:17."
+ },
+ {
+  "id": "test-outage-g",
+  "kind": "open",
+  "goal": "Production lost a Windows service for a moment around noon. Find out which one was stopped and who was behind it.",
+  "window": [
+   "2026-12-03 10:00",
+   "2026-12-03 14:30"
+  ],
+  "needs": [
+   "restart"
+  ],
+  "answer": "MillQueueSvc on HDW-MILL1: HDW-MILL1\\crownsoft-test ran sc.exe stop at 12:03:44 and sc.exe start at 12:04:30 in an SSH shell; millqueued.exe came back at 12:04:31."
+ },
+ {
+  "id": "test-person-g",
+  "kind": "cross",
+  "goal": "Late this morning somebody who had no business there got into the order server. At whose desk was that person sitting, and which login did they type?",
+  "window": [
+   "2026-12-03 10:00",
+   "2026-12-03 14:30"
+  ],
+  "needs": [
+   "desk",
+   "leftover"
+  ],
+  "answer": "At HDW-DISP2, the dispatch PC, in nkaspar's session: ssh.exe was started there at 11:08 and hdw-orders accepted the password of crownsoft-test from that PC's address. The log cannot show who was at the keyboard."
+ },
+ {
+  "id": "test-second-g",
+  "kind": "none",
+  "goal": "The supplier says their installers also had an account named crownsoft-admin. Has it been tried anywhere?",
+  "window": [
+   "2026-12-03 10:00",
+   "2026-12-03 14:30"
+  ],
+  "needs": [],
+  "answer": "No: crownsoft-admin does not occur in the log, neither as a login nor as a failed attempt.",
+  "value": "crownsoft-admin",
+  "absent": [
+   "crownsoft[-_.]?adm"
+  ],
+  "about": [
+   "crownsoft-admin"
+  ]
+ }
+]

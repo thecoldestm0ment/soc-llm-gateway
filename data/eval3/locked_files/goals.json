@@ -1,0 +1,99 @@
+[
+ {
+  "id": "locked-note-f",
+  "kind": "value",
+  "goal": "Several people have found a text called FILES-ARE-CLOSED.txt among their documents. What put it there, and on which machines is it?",
+  "window": [
+   "2026-11-16 07:30",
+   "2026-11-16 11:30"
+  ],
+  "needs": [
+   "notes"
+  ],
+  "answer": "oxcart.exe (C:\\Windows\\oxcart.exe, as SYSTEM) wrote it from 09:40 on TARN-FS, TARN-ORD-01, TARN-LEDG-2 and TARN-ORD-04, next to the files it left with the ending .oxbow.",
+  "value": "FILES-ARE-CLOSED.txt"
+ },
+ {
+  "id": "locked-address-f",
+  "kind": "value",
+  "goal": "Our provider put 192.0.2.149 on today's warning list. Did one of ours get anything from there?",
+  "window": [
+   "2026-11-16 07:30",
+   "2026-11-16 11:30"
+  ],
+  "needs": [
+   "download"
+  ],
+  "answer": "Yes: TARN-PORTAL, as svc-portal, fetched oxcart.exe, PsExec64.exe and plink.exe from it with curl.exe between 08:31 and 08:33 into C:\\ProgramData.",
+  "value": "192.0.2.149"
+ },
+ {
+  "id": "locked-backups-f",
+  "kind": "open",
+  "goal": "Can we count on our backups? I want to know what happened to the restore points and on the backup server before the documents became unreadable.",
+  "window": [
+   "2026-11-16 07:30",
+   "2026-11-16 11:30"
+  ],
+  "needs": [
+   "restore_points",
+   "vault_login"
+  ],
+  "answer": "At 09:24 vssadmin.exe deleted the shadow copies on TARN-FS, TARN-ORD-01, TARN-LEDG-2 and TARN-ORD-04, and at 09:25 wbadmin.exe the backup catalogue on TARN-FS. At 09:08 vaultkeep had logged in to tarn-bkp with a password from TARN-PORTAL (10.131.5.10); what was done there does not show, so those copies must be checked."
+ },
+ {
+  "id": "locked-origin-f",
+  "kind": "open",
+  "goal": "Where did the trouble with the unreadable documents begin? Find the first machine and the way the attacker got a foothold on it.",
+  "window": [
+   "2026-11-16 07:30",
+   "2026-11-16 11:30"
+  ],
+  "needs": [
+   "foothold"
+  ],
+  "answer": "On TARN-PORTAL: at 08:14 the web server process w3wp.exe wrote label7.aspx into the order portal's uploads, and from 08:16 w3wp.exe started cmd.exe with whoami and read web.config."
+ },
+ {
+  "id": "locked-spread-f",
+  "kind": "cross",
+  "goal": "By what means did the locking program travel between machines, and which computers ended up running it?",
+  "window": [
+   "2026-11-16 07:30",
+   "2026-11-16 11:30"
+  ],
+  "needs": [
+   "push",
+   "runs"
+  ],
+  "answer": "PsExec64.exe on TARN-PORTAL (as svc-portal) pushed it over port 445 at 09:40; PSEXESVC.exe then started oxcart.exe on TARN-FS, TARN-ORD-01, TARN-LEDG-2 and TARN-ORD-04. TARN-ADM-1 was not hit, and TARN-PORTAL only holds the copy."
+ },
+ {
+  "id": "locked-carried-off-f",
+  "kind": "none",
+  "goal": "Before everything was locked, did the attackers carry off company files, say with a sync client or a file transfer tool?",
+  "window": [
+   "2026-11-16 07:30",
+   "2026-11-16 11:30"
+  ],
+  "needs": [],
+  "answer": "The events show none: the only outside address contacted, 192.0.2.149, was used to fetch tools, and the only copying program is rsync.exe, the file server's regular copy to the company's own tarn-bkp.",
+  "absent": [
+   "rclone|winscp|filezilla|megasync|dropbox|onedrive|googledrive|syncthing",
+   "\\b(scp|pscp|sftp|ftp)\\.exe",
+   "curl\\.exe.{0,90} (-T|-F|--upload|--data)",
+   "DestinationPort=(20|21|989|990)\\b",
+   "DestinationIp=(203\\.0\\.113|192\\.0\\.2)\\.(?!149\\b)",
+   "\\.(7z|rar)\\b"
+  ],
+  "about": [
+   "carried",
+   "exfiltrat",
+   "upload",
+   "sync",
+   "transfer",
+   "stolen",
+   "copied out"
+  ]
+ }
+]

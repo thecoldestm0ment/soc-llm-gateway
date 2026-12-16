@@ -1,0 +1,80 @@
+{
+ "scenario": "stock_count",
+ "story": "Stock-taking day at a catering wholesaler: handheld stations, temporary staff, a full export to the ledger server and agreed remote support by a scales supplier. Nothing bad happens.",
+ "window": [
+  "2026-11-13 07:00",
+  "2026-11-13 11:30"
+ ],
+ "lines": 977,
+ "parts": {
+  "support": [
+   525,
+   526,
+   539,
+   556,
+   560,
+   573,
+   591,
+   611,
+   626,
+   638,
+   662
+  ],
+  "agreed": [
+   403
+  ],
+  "stations": [
+   34,
+   35,
+   37,
+   43,
+   50,
+   53,
+   58,
+   61,
+   67,
+   71,
+   73,
+   77,
+   80,
+   89,
+   592,
+   653,
+   687,
+   760,
+   854
+  ],
+  "full_export": [
+   635,
+   642,
+   650,
+   658,
+   665,
+   670,
+   683
+  ],
+  "delivery": [
+   716,
+   718,
+   786
+  ]
+ },
+ "marks": {
+  "support": [
+   "lpereira",
+   "198.51.100.190"
+  ],
+  "agreed": [
+   "Veltrop scales"
+  ],
+  "stations": [
+   "ctstation"
+  ],
+  "full_export": [
+   "full_stock_2026-11-13"
+  ],
+  "delivery": [
+   "countfeed"
+  ]
+ }
+}

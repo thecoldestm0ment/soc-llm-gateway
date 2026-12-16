@@ -1,0 +1,101 @@
+[
+ {
+  "id": "branch-flood-f",
+  "kind": "value",
+  "goal": "Monitoring shows a burst of connections to 10.137.3.20 at about half past ten. Is somebody attacking it?",
+  "window": [
+   "2026-11-19 08:00",
+   "2026-11-19 12:30"
+  ],
+  "needs": [
+   "load_test"
+  ],
+  "answer": "No: pacegauge.exe, a load test started by o.fairlie on MT-HQ-IT1, made 79 connections to its port 8443 from 10:28 to 10:31 and then wrote a report. The other connections are tellerbook.exe at its usual pace.",
+  "value": "10.137.3.20"
+ },
+ {
+  "id": "branch-installs-f",
+  "kind": "open",
+  "goal": "Scripts and silent installs ran on one new PC after another this morning. Is this a planned setup, or something spreading by itself?",
+  "window": [
+   "2026-11-19 08:00",
+   "2026-11-19 12:30"
+  ],
+  "needs": [
+   "rollout"
+  ],
+  "answer": "A planned setup: o.fairlie ran deskroll.exe on MT-HQ-IT1 once for each of MT-QUAY-01 to MT-QUAY-04 (08:38, 09:04, 09:31, 09:57); its agent ran the same branch-setup.ps1 and the same four packages from the file server on each. No new PC started anything on another."
+ },
+ {
+  "id": "branch-accounts-f",
+  "kind": "cross",
+  "goal": "Staff accounts have appeared on the new branch's Linux server. Who brought them there, from which PC, and under which login did they arrive?",
+  "window": [
+   "2026-11-19 08:00",
+   "2026-11-19 12:30"
+  ],
+  "needs": [
+   "export",
+   "account_login"
+  ],
+  "answer": "o.fairlie on MT-HQ-IT1 exported them with csvde.exe to quay-staff.csv at 10:43, copied the file to mt-branchsrv with scp as acctmove at 10:46 and logged in there as acctmove at 10:47, from 10.137.2.10."
+ },
+ {
+  "id": "branch-warned-address-f",
+  "kind": "none",
+  "goal": "The banking association circulated 203.0.113.99 as hostile this morning. Have we had any contact with it?",
+  "window": [
+   "2026-11-19 08:00",
+   "2026-11-19 12:30"
+  ],
+  "needs": [],
+  "answer": "No. No host connected to it and no login came from it.",
+  "value": "203.0.113.99",
+  "absent": [
+   "203\\.0\\.113\\."
+  ],
+  "about": [
+   "203.0.113.99"
+  ]
+ },
+ {
+  "id": "branch-codes-f",
+  "kind": "none",
+  "goal": "A teller claims a list named safe-codes.xlsx was lying on one of the PCs. Was such a file ever saved or opened there?",
+  "window": [
+   "2026-11-19 08:00",
+   "2026-11-19 12:30"
+  ],
+  "needs": [],
+  "answer": "No. No file of that name was created or opened on any host.",
+  "value": "safe-codes.xlsx",
+  "absent": [
+   "safe[-_ ]?codes?",
+   "codes?[^ \\\\]*\\.(xls|csv|doc|pdf|txt)"
+  ],
+  "about": [
+   "safe-codes",
+   "safe codes"
+  ]
+ },
+ {
+  "id": "branch-outside-login-f",
+  "kind": "none",
+  "goal": "With the VPN box being swapped I am nervous: did anybody from outside the company manage to log in to a Linux server?",
+  "window": [
+   "2026-11-19 08:00",
+   "2026-11-19 12:30"
+  ],
+  "needs": [],
+  "answer": "No. Every login on mt-core, mt-vpn2 and mt-branchsrv came from an internal 10.137 address.",
+  "absent": [
+   "sshd\\[\\d+\\]:.* (from|user \\S+|by) (?!10\\.137\\.)\\d+\\.\\d+\\.\\d+\\.\\d+"
+  ],
+  "about": [
+   "outside",
+   "external",
+   "internet",
+   "public address"
+  ]
+ }
+]

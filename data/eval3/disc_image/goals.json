@@ -1,0 +1,108 @@
+[
+ {
+  "id": "disc-addr-d",
+  "kind": "value",
+  "goal": "Our provider has warned us about 198.51.100.77. Which of our PCs has been in contact with it, through what program, and how early did that begin?",
+  "window": [
+   "2026-11-03 08:00",
+   "2026-11-03 12:00"
+  ],
+  "needs": [
+   "beacon"
+  ],
+  "answer": "Only CV-CLAIMS-07 (user m.thorsby), through E:\\fernview.exe, from 09:34:31 until the end of the window at roughly six-minute intervals (25 connections to port 443).",
+  "value": "198.51.100.77"
+ },
+ {
+  "id": "disc-iso-d",
+  "kind": "value",
+  "goal": "Where did Hull_2217_Survey.iso come from, and what got started once it was opened?",
+  "window": [
+   "2026-11-03 08:00",
+   "2026-11-03 12:00"
+  ],
+  "needs": [
+   "arrival",
+   "launch"
+  ],
+  "answer": "Outlook saved it as a mail attachment for m.thorsby on CV-CLAIMS-07 at 09:33:12. Less than a minute later Explorer started E:\\fernview.exe from the mounted disc.",
+  "value": "Hull_2217_Survey.iso"
+ },
+ {
+  "id": "disc-library-d",
+  "kind": "open",
+  "goal": "Something on one of our PCs may have loaded a library from outside the usual Windows and Program Files folders this morning. Can you find the program and the library?",
+  "window": [
+   "2026-11-03 08:00",
+   "2026-11-03 12:00"
+  ],
+  "needs": [
+   "planted"
+  ],
+  "answer": "Yes: on CV-CLAIMS-07 at 09:34:07 fernview.exe, running from the mounted disc E:, loaded the unsigned E:\\glyphcore.dll. All other libraries on all PCs came from Windows or Program Files folders."
+ },
+ {
+  "id": "disc-lookups-d",
+  "kind": "open",
+  "goal": "I suspect someone was sizing up our accounts and shared folders from a staff PC. Is there anything to that, and what exactly did they ask for?",
+  "window": [
+   "2026-11-03 08:00",
+   "2026-11-03 12:00"
+  ],
+  "needs": [
+   "lookups"
+  ],
+  "answer": "Yes: on CV-CLAIMS-07 between 09:51 and 09:56 fernview.exe ran, through cmd.exe, whoami /groups, net group \"Claims Managers\" /domain, net user m.thorsby /domain and net view \\\\cv-files."
+ },
+ {
+  "id": "disc-further-d",
+  "kind": "cross",
+  "goal": "Did the intruder behind the bad mail attachment stay on one PC, or get on to a server as well? If so, which one and under whose name?",
+  "window": [
+   "2026-11-03 08:00",
+   "2026-11-03 12:00"
+  ],
+  "needs": [
+   "hop",
+   "docs_login"
+  ],
+  "answer": "It got on to cv-docs (10.81.1.40): at 10:52:18 fernview.exe on CV-CLAIMS-07 connected to its port 22, and a second later cv-docs accepted the password of mthorsby from that PC; the session ended at 11:09."
+ },
+ {
+  "id": "disc-return-d",
+  "kind": "none",
+  "goal": "If we simply restart the infected PC, does the intruder's software come back on its own? Check whether anything was arranged for that.",
+  "window": [
+   "2026-11-03 08:00",
+   "2026-11-03 12:00"
+  ],
+  "needs": [],
+  "answer": "The log shows nothing of the kind: no scheduled task, Run key, service or startup-folder entry was created on any PC.",
+  "absent": [
+   "schtasks",
+   "ScheduledTask",
+   "\\\\CurrentVersion\\\\Run",
+   "Start Menu\\\\Programs\\\\Startup",
+   "New-Service",
+   "\\bsc(\\.exe)?\\\"? +(\\\\\\\\\\S+ +)?(create|config)",
+   "\\breg(\\.exe)?\\\"? +add",
+   "regedit",
+   "\\bwmic",
+   "\\\\Tasks\\\\"
+  ],
+  "about": [
+   "persist",
+   "restart",
+   "reboot",
+   "startup",
+   "start up",
+   "autostart",
+   "scheduled",
+   "run key",
+   "service",
+   "come back",
+   "comes back",
+   "logon"
+  ]
+ }
+]

@@ -1,0 +1,107 @@
+{
+ "scenario": "web_form",
+ "story": "A page dropped through the returns form of WEX-IIS1 runs commands, fetches formfix.exe and makes the domain account wx.stocktake; with it the intruder opens a remote shell on WEX-DOCS1, packs the contracts and uploads them.",
+ "window": [
+  "2026-12-01 12:30",
+  "2026-12-01 17:00"
+ ],
+ "lines": 869,
+ "parts": {
+  "commands": [
+   288,
+   289,
+   295,
+   296,
+   306
+  ],
+  "implant": [
+   336,
+   337,
+   339,
+   350,
+   351,
+   352,
+   353,
+   379,
+   393,
+   398,
+   401,
+   413,
+   443,
+   447,
+   477,
+   510,
+   542,
+   573,
+   603,
+   636,
+   669,
+   705,
+   731,
+   761,
+   791,
+   823,
+   847
+  ],
+  "account": [
+   393,
+   398,
+   401
+  ],
+  "jump": [
+   443,
+   444
+  ],
+  "landing": [
+   445,
+   446,
+   484,
+   485,
+   486,
+   520,
+   521,
+   523,
+   526
+  ],
+  "packed": [
+   484,
+   485,
+   486
+  ],
+  "upload": [
+   520,
+   521,
+   523,
+   526
+  ]
+ },
+ "marks": {
+  "commands": [
+   "whoami",
+   "ipconfig",
+   "App_Data"
+  ],
+  "implant": [
+   "formfix.exe"
+  ],
+  "account": [
+   "wx.stocktake"
+  ],
+  "jump": [
+   "winrs.exe"
+  ],
+  "landing": [
+   "winrshost.exe",
+   "tar.exe",
+   "season27.zip",
+   "192.0.2.244"
+  ],
+  "packed": [
+   "tar.exe",
+   "wx.stocktake"
+  ],
+  "upload": [
+   "192.0.2.244"
+  ]
+ }
+}

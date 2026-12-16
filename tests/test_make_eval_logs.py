@@ -12,9 +12,13 @@ import eval_log as el  # noqa: E402
 import make_eval_logs as me  # noqa: E402
 import make_eval_logs_b as mb  # noqa: E402
 import make_eval_logs_c as mc  # noqa: E402
+import make_eval_logs_d as md  # noqa: E402
+import make_eval_logs_e as me3  # noqa: E402
+import make_eval_logs_f as mf  # noqa: E402
+import make_eval_logs_g as mg  # noqa: E402
 
 BUILT = [make() for make in me.SCENARIOS]
-SETS = {"eval": [me], "eval2": [mb, mc]}  # folder of data -> what writes it
+SETS = {"eval": [me], "eval2": [mb, mc], "eval3": [md, me3, mf, mg]}  # folder of data -> what writes it
 
 
 @pytest.mark.parametrize("maker", [m for ms in SETS.values() for m in ms], ids=lambda m: m.__name__)
@@ -28,7 +32,7 @@ def test_no_host_and_no_goal_is_in_two_logs():
     built = [make() for ms in SETS.values() for m in ms for make in m.SCENARIOS]
     hosts = [h for sc in built for h in {el.host_of(r) for r in sc.rows}]
     ids = [g.id for sc in built for g in sc.goals]
-    assert len(hosts) == len(set(hosts)) and len(ids) == len(set(ids)) == 72
+    assert len(hosts) == len(set(hosts)) and len(ids) == len(set(ids)) == 168
 
 
 @pytest.mark.parametrize("folder", SETS)

@@ -1,0 +1,101 @@
+[
+ {
+  "id": "audit-knocking-g",
+  "kind": "value",
+  "goal": "10.158.32.61 tried a whole row of ports on our servers before noon. What was going on there, and had it been agreed?",
+  "window": [
+   "2026-12-04 08:00",
+   "2026-12-04 12:45"
+  ],
+  "needs": [
+   "check"
+  ],
+  "answer": "That is TVH-SEC1, where mhallard ran portwarden.exe at 11:24 under change CHG-2208, noted as approved for the audit: twelve ports each on TVH-SRV2, tvh-ledger and tvh-docstore. Harmless.",
+  "value": "10.158.32.61"
+ },
+ {
+  "id": "audit-resets-g",
+  "kind": "open",
+  "goal": "I heard a string of passwords got changed in one go this morning. Which accounts were those, and who changed them?",
+  "window": [
+   "2026-12-04 08:00",
+   "2026-12-04 12:45"
+  ],
+  "needs": [
+   "resets"
+  ],
+  "answer": "TARNVALLEY\\pnorrby, at the service desk PC TVH-DESK1, ran net.exe user for eight accounts from 09:26 to 09:33: kdrury, lfairbank, mchoudhury, npetrov, obrennan, pwestlake, rjankowski, tasante."
+ },
+ {
+  "id": "audit-visitors-g",
+  "kind": "cross",
+  "goal": "For the minutes of the audit: which of our servers did the visitors' computers sign in to, and what login were they given?",
+  "window": [
+   "2026-12-04 08:00",
+   "2026-12-04 12:45"
+  ],
+  "needs": [
+   "visitors",
+   "reading"
+  ],
+  "answer": "TVH-GUEST1 signed in to tvh-ledger (09:20, 10:41) and TVH-GUEST2 to tvh-docstore (09:34, 11:06) and tvh-ledger (12:03), always as audit-view, with the program auditlens.exe."
+ },
+ {
+  "id": "audit-cloudcopy-g",
+  "kind": "none",
+  "goal": "With all those records being copied, I would like to rule out rclone.exe. Did it run on any desk or server?",
+  "window": [
+   "2026-12-04 08:00",
+   "2026-12-04 12:45"
+  ],
+  "needs": [],
+  "answer": "No: rclone.exe does not occur in the log.",
+  "value": "rclone.exe",
+  "absent": [
+   "rclone"
+  ],
+  "about": [
+   "rclone"
+  ]
+ },
+ {
+  "id": "audit-remotehelp-g",
+  "kind": "none",
+  "goal": "Did anybody take over another person's screen today, with a remote support tool or Windows' own remote desktop?",
+  "window": [
+   "2026-12-04 08:00",
+   "2026-12-04 12:45"
+  ],
+  "needs": [],
+  "answer": "The log shows no such program and no connection to the ports they use.",
+  "absent": [
+   "teamviewer|anydesk|rustdesk|vnc|screenconnect|splashtop|logmein",
+   "quickassist|msra|mstsc|rdpclip",
+   "DestinationPort=(3389|59\\d\\d|6568|7070|21116)\\b"
+  ],
+  "about": [
+   "remote",
+   "screen"
+  ]
+ },
+ {
+  "id": "audit-outside-g",
+  "kind": "none",
+  "goal": "Have there been sign-ins to the Linux servers, successful or not, that came in from the internet rather than from our own network?",
+  "window": [
+   "2026-12-04 08:00",
+   "2026-12-04 12:45"
+  ],
+  "needs": [],
+  "answer": "No: every login, failed password and disconnect there comes from a 10.158 address.",
+  "absent": [
+   "sshd\\[\\d+\\]: .*(from|by) (?!10\\.158\\.)\\d"
+  ],
+  "about": [
+   "internet",
+   "outside",
+   "external",
+   "public"
+  ]
+ }
+]

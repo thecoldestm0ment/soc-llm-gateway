@@ -1,0 +1,108 @@
+[
+ {
+  "id": "stock-help-e",
+  "kind": "value",
+  "goal": "OarLink-Helpdesk.exe was run on one of the warehouse PCs. Who started it, and was the visit arranged or should we worry?",
+  "window": [
+   "2026-11-13 07:00",
+   "2026-11-13 11:30"
+  ],
+  "needs": [
+   "support",
+   "agreed"
+  ],
+  "answer": "lpereira started it on OCW-GOODS-3 at 09:28 as a session with Veltrop Scales, and it talked to 198.51.100.190 for about half an hour. It was arranged: at 08:52 the same user opened the appointment 'Veltrop scales support 0930'. It only ran ScaleCalib.exe.",
+  "value": "OarLink-Helpdesk.exe"
+ },
+ {
+  "id": "stock-crowd-e",
+  "kind": "open",
+  "goal": "More than a dozen machines nobody has seen before signed on to a server within twenty minutes this morning. What are they, and is it an attack?",
+  "window": [
+   "2026-11-13 07:00",
+   "2026-11-13 11:30"
+  ],
+  "needs": [
+   "stations"
+  ],
+  "answer": "No attack: they are the handheld counting stations 10.112.30.101 to .114, which each signed in to ocw-scanhub with the key of the account ctstation between 07:12 and 07:30, without a failure."
+ },
+ {
+  "id": "stock-export-e",
+  "kind": "cross",
+  "goal": "Someone made an export of the complete stock list. On which PC, and to which other machine did it go afterwards?",
+  "window": [
+   "2026-11-13 07:00",
+   "2026-11-13 11:30"
+  ],
+  "needs": [
+   "full_export",
+   "delivery"
+  ],
+  "answer": "fnygaard made it with shelfsum.exe on OCW-COUNT-1 at 09:57 (six files in C:\\Count\\full_stock_2026-11-13); at 10:14 sftp.exe on that PC signed in to ocw-ledger as countfeed for 17 minutes, so it went there."
+ },
+ {
+  "id": "stock-pay-e",
+  "kind": "none",
+  "goal": "Our card payment provider warns about 192.0.2.101. Did anything here get in touch with that address?",
+  "window": [
+   "2026-11-13 07:00",
+   "2026-11-13 11:30"
+  ],
+  "needs": [],
+  "answer": "No, the address does not occur at all.",
+  "value": "192.0.2.101",
+  "absent": [
+   "192\\.0\\.2\\.\\d"
+  ],
+  "about": [
+   "192.0.2.101"
+  ]
+ },
+ {
+  "id": "stock-price-e",
+  "kind": "none",
+  "goal": "With this many strangers in the house I am nervous about PriceMaster_2025.mdb. Was it opened, copied or moved?",
+  "window": [
+   "2026-11-13 07:00",
+   "2026-11-13 11:30"
+  ],
+  "needs": [],
+  "answer": "No: neither the file nor any other database file of that kind was touched.",
+  "value": "PriceMaster_2025.mdb",
+  "absent": [
+   "pricemaster",
+   "\\.(mdb|accdb|laccdb)\\b",
+   "msaccess\\.exe"
+  ],
+  "about": [
+   "pricemaster",
+   "price master",
+   ".mdb",
+   "price database"
+  ]
+ },
+ {
+  "id": "stock-shell-e",
+  "kind": "none",
+  "goal": "Has one of the temporary workers opened a command prompt or a scripting console on the shared terminal?",
+  "window": [
+   "2026-11-13 07:00",
+   "2026-11-13 11:30"
+  ],
+  "needs": [],
+  "answer": "No: on OCW-KIOSK-2 the temporary accounts ran only the desktop, countentry.exe and the calculator.",
+  "absent": [
+   "\\\\(cmd|powershell|powershell_ise|pwsh|wscript|cscript|mshta|wt|bash|wsl)\\.exe.* User=OSTREL\\\\tmpcount",
+   "Computer=OCW-KIOSK-2 .*\\\\(cmd|powershell|powershell_ise|pwsh|wscript|cscript|mshta|wt|bash|wsl)\\.exe"
+  ],
+  "about": [
+   "command prompt",
+   "powershell",
+   "cmd",
+   "script",
+   "console",
+   "shell"
+  ]
+ }
+]

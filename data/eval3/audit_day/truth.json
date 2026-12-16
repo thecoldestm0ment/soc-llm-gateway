@@ -1,0 +1,97 @@
+{
+ "scenario": "audit_day",
+ "story": "Nothing bad: an announced port check from TVH-SEC1, eight password resets at the service desk, a bulk copy of tenancy files to the review share, and two visitor PCs reading with audit-view.",
+ "window": [
+  "2026-12-04 08:00",
+  "2026-12-04 12:45"
+ ],
+ "lines": 951,
+ "parts": {
+  "check": [
+   690,
+   691,
+   692,
+   693,
+   694,
+   695,
+   698,
+   700,
+   701,
+   702,
+   703,
+   704,
+   706,
+   707,
+   709,
+   711,
+   712,
+   713,
+   714,
+   715,
+   716,
+   717,
+   718,
+   720,
+   721,
+   722,
+   724,
+   725,
+   726,
+   727,
+   728,
+   730,
+   731,
+   732,
+   734,
+   735,
+   736
+  ],
+  "resets": [
+   248,
+   253,
+   259,
+   264,
+   271,
+   274,
+   278,
+   284
+  ],
+  "visitors": [
+   231,
+   289,
+   538,
+   634,
+   838
+  ],
+  "reading": [
+   232,
+   290,
+   539,
+   635,
+   839
+  ]
+ },
+ "marks": {
+  "check": [
+   "portwarden.exe",
+   "CHG-2208"
+  ],
+  "resets": [
+   "kdrury",
+   "lfairbank",
+   "mchoudhury",
+   "npetrov",
+   "obrennan",
+   "pwestlake",
+   "rjankowski",
+   "tasante"
+  ],
+  "visitors": [
+   "TVH-GUEST",
+   "auditlens.exe"
+  ],
+  "reading": [
+   "audit-view"
+  ]
+ }
+}

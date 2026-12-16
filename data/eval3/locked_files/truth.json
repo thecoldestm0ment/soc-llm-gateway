@@ -1,0 +1,109 @@
+{
+ "scenario": "locked_files",
+ "story": "A page uploaded to the order portal lets an outsider run commands on TARN-PORTAL as svc-portal, an account with rights on every Windows host. He fetches three tools from 192.0.2.149, logs in to the backup server tarn-bkp as vaultkeep, deletes the restore points on the file server and three PCs with PsExec, and then has oxcart.exe lock the files there (.oxbow) and leave FILES-ARE-CLOSED.txt. The administrator's PC is spared.",
+ "window": [
+  "2026-11-16 07:30",
+  "2026-11-16 11:30"
+ ],
+ "lines": 905,
+ "parts": {
+  "foothold": [
+   139,
+   148,
+   161
+  ],
+  "download": [
+   207,
+   209,
+   210,
+   211,
+   213,
+   214,
+   215,
+   216,
+   218,
+   219,
+   220,
+   221
+  ],
+  "vault_login": [
+   349,
+   351,
+   352,
+   353,
+   354,
+   382
+  ],
+  "restore_points": [
+   412,
+   417,
+   423,
+   428,
+   437
+  ],
+  "push": [
+   408,
+   411,
+   413,
+   416,
+   418,
+   422,
+   424,
+   427,
+   433,
+   436,
+   480,
+   483,
+   487,
+   490,
+   496,
+   500,
+   508,
+   511
+  ],
+  "runs": [
+   485,
+   493,
+   503,
+   515
+  ],
+  "notes": [
+   536,
+   548,
+   551,
+   555,
+   563,
+   565,
+   567,
+   575,
+   592
+  ]
+ },
+ "marks": {
+  "foothold": [
+   "label7.aspx",
+   "whoami",
+   "web.config"
+  ],
+  "download": [
+   "curl.exe"
+  ],
+  "vault_login": [
+   "vaultkeep"
+  ],
+  "restore_points": [
+   "vssadmin",
+   "wbadmin"
+  ],
+  "push": [
+   "PsExec64",
+   "PSEXESVC"
+  ],
+  "runs": [
+   "oxcart.exe"
+  ],
+  "notes": [
+   "oxcart.exe"
+  ]
+ }
+}

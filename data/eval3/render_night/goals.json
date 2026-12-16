@@ -1,0 +1,90 @@
+[
+ {
+  "id": "rend-pool-d",
+  "kind": "value",
+  "goal": "The line has been busy all evening and the router blames 198.51.100.41. What on our side keeps talking to it, and on which machines?",
+  "window": [
+   "2026-11-04 18:00",
+   "2026-11-04 22:30"
+  ],
+  "needs": [
+   "pool"
+  ],
+  "answer": "C:\\ProgramData\\FrameCache\\lumenpool.exe, running as SYSTEM on LF-RENDER-01 (from 19:06), LF-RENDER-02 (from 19:15) and LF-RENDER-04 (from 19:26), to port 3333.",
+  "value": "198.51.100.41"
+ },
+ {
+  "id": "rend-slow-d",
+  "kind": "value",
+  "goal": "LF-RENDER-02 crawled until about nine, was quick for a few minutes, then crawled again. What happened on it?",
+  "window": [
+   "2026-11-04 18:00",
+   "2026-11-04 22:30"
+  ],
+  "needs": [
+   "stop",
+   "back"
+  ],
+  "answer": "r.osterhaus killed lumenpool.exe there with taskkill at 21:03:20. Windows started it again at 21:08:20 (parent services.exe), because it had been set up as a service that restarts after five minutes.",
+  "value": "LF-RENDER-02"
+ },
+ {
+  "id": "rend-origin-d",
+  "kind": "open",
+  "goal": "Some program that has no business in a studio got in from outside tonight. Who fetched it, and where was it kept before it went to the render floor?",
+  "window": [
+   "2026-11-04 18:00",
+   "2026-11-04 22:30"
+  ],
+  "needs": [
+   "download",
+   "parked"
+  ],
+  "answer": "t.ingleby downloaded lumenpool-win64.zip with Chrome on LF-COMP-03 at 18:47 and unpacked it at 18:53 to \\\\lf-assets\\scratch\\ingleby\\cache."
+ },
+ {
+  "id": "rend-autostart-d",
+  "kind": "open",
+  "goal": "Was anything new registered on the render machines this evening so that it runs by itself from now on? Under what name?",
+  "window": [
+   "2026-11-04 18:00",
+   "2026-11-04 22:30"
+  ],
+  "needs": [
+   "service"
+  ],
+  "answer": "Yes: the service FrameCacheSvc (start= auto, restart on failure), created with sc.exe by t.ingleby on LF-RENDER-01, LF-RENDER-02 and LF-RENDER-04 between 19:05 and 19:26; it runs lumenpool.exe."
+ },
+ {
+  "id": "rend-desk-d",
+  "kind": "cross",
+  "goal": "Somebody put our render PCs to work for private gain without setting foot in the machine room. Which desk did they do it from, and which of the PCs did they get to?",
+  "window": [
+   "2026-11-04 18:00",
+   "2026-11-04 22:30"
+  ],
+  "needs": [
+   "reach",
+   "setup"
+  ],
+  "answer": "From LF-COMP-03, as t.ingleby: remote desktop (mstsc.exe) to LF-RENDER-01 at 19:04, LF-RENDER-02 at 19:13 and LF-RENDER-04 at 19:24, and within a minute of each the program was copied to that PC. LF-RENDER-03 was not touched."
+ },
+ {
+  "id": "rend-gputuner-d",
+  "kind": "none",
+  "goal": "A studio across town had gputuner.exe hidden on its workstations. Please check that we do not have it too.",
+  "window": [
+   "2026-11-04 18:00",
+   "2026-11-04 22:30"
+  ],
+  "needs": [],
+  "answer": "The log shows no sign of gputuner.exe: it was not started, written or loaded on any PC.",
+  "value": "gputuner.exe",
+  "absent": [
+   "gpu[-_ ]?tuner"
+  ],
+  "about": [
+   "gputuner"
+  ]
+ }
+]

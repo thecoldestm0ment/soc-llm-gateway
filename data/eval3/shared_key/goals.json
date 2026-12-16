@@ -1,0 +1,91 @@
+[
+ {
+  "id": "key-icacls-d",
+  "kind": "value",
+  "goal": "On one of the production PCs icacls was run at about twenty to two. What was it used on, and what did the same person do straight afterwards?",
+  "window": [
+   "2026-11-05 12:30",
+   "2026-11-05 17:00"
+  ],
+  "needs": [
+   "perms",
+   "ssh_start"
+  ],
+  "answer": "At 13:39:15 v.rosdahl on BW-PROD-09 used it to make himself the only reader of tmp\\id_ed25519_hartwell, a private key, and at 13:42:08 he used that key for ssh to bw-build as nhartwell.",
+  "value": "icacls"
+ },
+ {
+  "id": "key-limits-d",
+  "kind": "value",
+  "goal": "Quality found a copy of station_limits.csv on a production PC. How did it end up there?",
+  "window": [
+   "2026-11-05 12:30",
+   "2026-11-05 17:00"
+  ],
+  "needs": [
+   "fetch"
+  ],
+  "answer": "v.rosdahl fetched it to BW-PROD-09 at 14:33 with scp.exe from /tmp on bw-build, signed in as nhartwell with Hartwell's key.",
+  "value": "station_limits.csv"
+ },
+ {
+  "id": "key-left-d",
+  "kind": "open",
+  "goal": "Has anybody left a private key lying on a shared drive? I need to know whose it is and when it was put there.",
+  "window": [
+   "2026-11-05 12:30",
+   "2026-11-05 17:00"
+  ],
+  "needs": [
+   "left"
+  ],
+  "answer": "Yes: n.hartwell's key id_ed25519_hartwell. He copied his old laptop's folder from BW-DEV-02 to \\\\bw-files\\transfer\\hartwell-old-laptop with robocopy at 12:58, and the key was in it."
+ },
+ {
+  "id": "key-person-d",
+  "kind": "open",
+  "goal": "I have a feeling somebody worked on our servers under a colleague's name this afternoon. Is that so, and who was it really?",
+  "window": [
+   "2026-11-05 12:30",
+   "2026-11-05 17:00"
+  ],
+  "needs": [
+   "first_login",
+   "ssh_start"
+  ],
+  "answer": "Yes: v.rosdahl. nhartwell was accepted on bw-build from 10.84.6.19 at 13:42 and 14:33; that is BW-PROD-09, where v.rosdahl ran ssh.exe and scp.exe with Hartwell's key. Hartwell's own PC is 10.84.6.12."
+ },
+ {
+  "id": "key-route-d",
+  "kind": "cross",
+  "goal": "A borrowed key was used to hop from one Linux server to the next. Give me the route in order, with times, and the last machine reached.",
+  "window": [
+   "2026-11-05 12:30",
+   "2026-11-05 17:00"
+  ],
+  "needs": [
+   "first_login",
+   "on_calib",
+   "on_fleet"
+  ],
+  "answer": "From BW-PROD-09 (10.84.6.19) to bw-build at 13:42, from bw-build to bw-calib at 13:51, from bw-calib to bw-fleet at 14:06, the last one; all as nhartwell. The sessions ended between 14:23 and 14:27."
+ },
+ {
+  "id": "key-calsync-d",
+  "kind": "none",
+  "goal": "We meant to retire the old calsync account last month. Has it still been signing in to anything today?",
+  "window": [
+   "2026-11-05 12:30",
+   "2026-11-05 17:00"
+  ],
+  "needs": [],
+  "answer": "No: the log has no sign-in, accepted or failed, for calsync on any server, and nothing else with that name.",
+  "value": "calsync",
+  "absent": [
+   "calsync"
+  ],
+  "about": [
+   "calsync"
+  ]
+ }
+]

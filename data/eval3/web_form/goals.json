@@ -1,0 +1,92 @@
+[
+ {
+  "id": "web-address-g",
+  "kind": "value",
+  "goal": "203.0.113.221 is on a block list we were sent today. Which of our machines has been talking to it, and what program was doing that?",
+  "window": [
+   "2026-12-01 12:30",
+   "2026-12-01 17:00"
+  ],
+  "needs": [
+   "implant"
+  ],
+  "answer": "Only WEX-IIS1. At 14:21 curl.exe, started by the web application, fetched formfix.exe from it, and from 14:24 formfix.exe connected to it on port 443 about every nine minutes until the end of the window.",
+  "value": "203.0.113.221"
+ },
+ {
+  "id": "web-archive-g",
+  "kind": "value",
+  "goal": "Who put season27.zip on the documents server, and did it go anywhere from there?",
+  "window": [
+   "2026-12-01 12:30",
+   "2026-12-01 17:00"
+  ],
+  "needs": [
+   "packed",
+   "upload"
+  ],
+  "answer": "The account WEXCOMBE\\wx.stocktake packed E:\\Shares\\Contracts into it with tar.exe on WEX-DOCS1 at 15:04 and uploaded it with curl.exe to 192.0.2.244:443 from 15:13.",
+  "value": "season27.zip"
+ },
+ {
+  "id": "web-commands-g",
+  "kind": "open",
+  "goal": "Has our public website been tricked into running system commands? If so, what were the first ones and when did it start?",
+  "window": [
+   "2026-12-01 12:30",
+   "2026-12-01 17:00"
+  ],
+  "needs": [
+   "commands"
+  ],
+  "answer": "Yes. From 14:06 on WEX-IIS1 the web worker process w3wp.exe (svc-returns) started cmd.exe five times: whoami, ipconfig, a directory listing, then the download and the start of formfix.exe."
+ },
+ {
+  "id": "web-newuser-g",
+  "kind": "open",
+  "goal": "I need to know about any user accounts that were added this afternoon, including the groups they were put in.",
+  "window": [
+   "2026-12-01 12:30",
+   "2026-12-01 17:00"
+  ],
+  "needs": [
+   "account"
+  ],
+  "answer": "One: wx.stocktake, a domain account made at 14:38 with net.exe on WEX-IIS1 by formfix.exe, then added to File Server Operators and Remote Management Users."
+ },
+ {
+  "id": "web-spread-g",
+  "kind": "cross",
+  "goal": "Did the break-in stay on the web server? If it reached another computer, explain how it got across and what happened over there.",
+  "window": [
+   "2026-12-01 12:30",
+   "2026-12-01 17:00"
+  ],
+  "needs": [
+   "jump",
+   "landing"
+  ],
+  "answer": "It went on to WEX-DOCS1: at 14:52 winrs.exe on WEX-IIS1 opened a remote shell there as wx.stocktake (winrshost.exe), in which the contracts were packed into season27.zip and uploaded."
+ },
+ {
+  "id": "web-recovery-g",
+  "kind": "none",
+  "goal": "Before we restore anything: were shadow copies or backups deleted, or recovery switched off, on one of the Windows machines?",
+  "window": [
+   "2026-12-01 12:30",
+   "2026-12-01 17:00"
+  ],
+  "needs": [],
+  "answer": "The log shows none of that: no vssadmin, wbadmin, bcdedit or similar was started anywhere.",
+  "absent": [
+   "vssadmin|wbadmin|bcdedit|diskshadow|reagentc",
+   "shadow",
+   "backup"
+  ],
+  "about": [
+   "shadow",
+   "backup",
+   "recovery"
+  ]
+ }
+]

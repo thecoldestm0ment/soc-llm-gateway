@@ -1,0 +1,95 @@
+[
+ {
+  "id": "slow-addr-e",
+  "kind": "value",
+  "goal": "198.51.100.214 is on a block list we received. What was it after on our servers, and did it succeed anywhere?",
+  "window": [
+   "2026-11-12 06:00",
+   "2026-11-12 11:00"
+  ],
+  "needs": [
+   "guessed_names",
+   "gave_way"
+  ],
+  "answer": "It tried 39 passwords on twenty staff names across smf-booking, smf-crew and smf-tides from 06:08 on, and at 09:12 got into smf-crew as tkarvonen for a few seconds.",
+  "value": "198.51.100.214"
+ },
+ {
+  "id": "slow-owner-e",
+  "kind": "value",
+  "goal": "Please go over the server logins of tkarvonen this morning. Which ones are the planner's own, and which are not?",
+  "window": [
+   "2026-11-12 06:00",
+   "2026-11-12 11:00"
+  ],
+  "needs": [
+   "own_logins",
+   "foreign_logins"
+  ],
+  "answer": "Her own are the two key logins to smf-crew from her PC SMF-DESK-17 (10.104.6.31) at 08:03 and 10:31. The password logins are not: 198.51.100.214 and 192.0.2.117 to smf-crew, and 10.104.2.12 (smf-crew) to smf-booking.",
+  "value": "tkarvonen"
+ },
+ {
+  "id": "slow-lock-e",
+  "kind": "open",
+  "goal": "Is anybody working patiently through our staff list with a guess here and a guess there, so that no account ever locks?",
+  "window": [
+   "2026-11-12 06:00",
+   "2026-11-12 11:00"
+  ],
+  "needs": [
+   "guesses"
+  ],
+  "answer": "Yes: 198.51.100.214, 39 failed passwords, one about every five minutes from 06:08, at most two for each of twenty names, spread over three servers."
+ },
+ {
+  "id": "slow-papers-e",
+  "kind": "open",
+  "goal": "Crew members' identity papers are stored on a Windows server. Have they been rummaged through, and was a bundle made of them?",
+  "window": [
+   "2026-11-12 06:00",
+   "2026-11-12 11:00"
+  ],
+  "needs": [
+   "searched",
+   "zipped"
+  ],
+  "answer": "Yes: on SMF-ROSTER-1, as tkarvonen over SSH, D:\\Crew\\Documents was listed and searched for 'passport' at 09:53-09:55 and the Passports folder zipped to D:\\Crew\\cx.zip at 10:01; an SFTP process for the account follows at 10:04."
+ },
+ {
+  "id": "slow-reach-e",
+  "kind": "cross",
+  "goal": "After the stolen password worked, how far did the intruder get? List every machine that was entered and the place each visit came from.",
+  "window": [
+   "2026-11-12 06:00",
+   "2026-11-12 11:00"
+  ],
+  "needs": [
+   "back_in",
+   "onward",
+   "on_roster"
+  ],
+  "answer": "smf-crew from 192.0.2.117 at 09:34 (after the guesser's own brief login), from there smf-booking at 09:41 (source 10.104.2.12), and SMF-ROSTER-1 over SSH from 09:53 as tkarvonen (its source is not logged). smf-tides refused the password at 09:49."
+ },
+ {
+  "id": "slow-pipe-e",
+  "kind": "none",
+  "goal": "A sister company found reedpipe.exe, a tunnelling tool, after a similar break-in. Do we have it too?",
+  "window": [
+   "2026-11-12 06:00",
+   "2026-11-12 11:00"
+  ],
+  "needs": [],
+  "answer": "No: neither that program nor any other tunnelling tool or port forwarding appears.",
+  "value": "reedpipe.exe",
+  "absent": [
+   "reedpipe",
+   "ngrok|chisel|plink|cloudflared|frpc|portproxy|stunnel|socat",
+   "ssh\\.exe\\\" .*-[RLD] "
+  ],
+  "about": [
+   "reedpipe",
+   "tunnel"
+  ]
+ }
+]

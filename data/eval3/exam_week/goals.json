@@ -1,0 +1,121 @@
+[
+ {
+  "id": "exam-export-d",
+  "kind": "value",
+  "goal": "Shortly after eight marksdesk.exe wrote one file after another. Who had it do that, and what do the files seem to be?",
+  "window": [
+   "2026-11-02 04:30",
+   "2026-11-02 09:30"
+  ],
+  "needs": [
+   "export_run",
+   "mark_files"
+  ],
+  "answer": "c.oyelaran on TB-OFFICE-2 started an export of all years at 08:12:05; it wrote 34 files, one per class, C:\\Exams\\Autumn2026\\marks_7A.csv to marks_13B.csv, in about four minutes. A deliberate bulk export of marks.",
+  "value": "marksdesk.exe"
+ },
+ {
+  "id": "exam-signins-d",
+  "kind": "open",
+  "goal": "Someone was on one of our servers in the small hours, and later on someone else was refused again and again. Who were they, and does either look like a break-in?",
+  "window": [
+   "2026-11-02 04:30",
+   "2026-11-02 09:30"
+  ],
+  "needs": [
+   "night",
+   "forgot"
+  ],
+  "answer": "dquennell was on tb-moodle from 04:41 to 05:28 and 05:33 to 05:52, with a key, from 10.93.200.14. fdelorme was refused five times on tb-marks between 08:33 and 08:38 from her own PC TB-STAFF-05 and got in at 08:51, after zhallgrim (IT) had been on the server. Neither looks like a break-in."
+ },
+ {
+  "id": "exam-lock-d",
+  "kind": "cross",
+  "goal": "At about half past six the firewall was changed on every PC in the exam room. Was that one of our own people, and from where was it done?",
+  "window": [
+   "2026-11-02 04:30",
+   "2026-11-02 09:30"
+  ],
+  "needs": [
+   "push",
+   "applied"
+  ],
+  "answer": "Yes: z.hallgrim ran C:\\IT\\Exam\\Set-ExamRoom.ps1 (room 12, lock) on TB-IT-01 at 06:31:08. It connected to TB-EXAM-01, -02 and -03, and on each netsh.exe added the blocking rule \"Exam room 12\" under his account."
+ },
+ {
+  "id": "exam-provider-d",
+  "kind": "none",
+  "goal": "The internet provider claims a school computer was in touch with 192.0.2.50 before lessons began. Is that right?",
+  "window": [
+   "2026-11-02 04:30",
+   "2026-11-02 09:30"
+  ],
+  "needs": [],
+  "answer": "The log does not bear it out: no connection or sign-in involves 192.0.2.50.",
+  "value": "192.0.2.50",
+  "absent": [
+   "192\\.0\\.2\\.50\\b"
+  ],
+  "about": [
+   "192.0.2.50"
+  ]
+ },
+ {
+  "id": "exam-remote-d",
+  "kind": "none",
+  "goal": "Is any of the staff or exam PCs being steered from elsewhere with a screen-sharing or remote-control tool?",
+  "window": [
+   "2026-11-02 04:30",
+   "2026-11-02 09:30"
+  ],
+  "needs": [],
+  "answer": "The log shows no such tool (TeamViewer, AnyDesk, VNC, remote desktop or similar) started or connecting on any PC. The only remote action on PCs is IT's own lock script.",
+  "absent": [
+   "teamviewer",
+   "anydesk",
+   "rustdesk",
+   "vnc",
+   "screenconnect|connectwise",
+   "splashtop",
+   "logmein|gotoassist",
+   "quickassist|msra\\.exe",
+   "mstsc|rdpclip",
+   "DestinationPort=(3389|5900|5938|6568|21116)\\b"
+  ],
+  "about": [
+   "remote",
+   "screen-sharing",
+   "screen sharing",
+   "teamviewer",
+   "anydesk",
+   "vnc",
+   "rdp"
+  ]
+ },
+ {
+  "id": "exam-filter-d",
+  "kind": "none",
+  "goal": "Have pupils or staff been getting round the web filter, say with an anonymiser or a tunnelling program?",
+  "window": [
+   "2026-11-02 04:30",
+   "2026-11-02 09:30"
+  ],
+  "needs": [],
+  "answer": "Nothing in the log points to that: no Tor, VPN or proxy program was started or written to disk, and no connection goes to a port they use.",
+  "absent": [
+   "\\btor\\.exe|torbrowser|tor browser",
+   "openvpn|wireguard|nordvpn|protonvpn|expressvpn|\\bvpn",
+   "psiphon|ultrasurf",
+   "shadowsocks|v2ray|proxifier|plink",
+   "DestinationPort=(1080|1194|8080|9001|9030|9050|9150|51820)\\b"
+  ],
+  "about": [
+   "filter",
+   "anonymi",
+   "tunnel",
+   "vpn",
+   "proxy",
+   "tor "
+  ]
+ }
+]

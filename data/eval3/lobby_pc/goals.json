@@ -1,0 +1,93 @@
+[
+ {
+  "id": "lobby-badge-account-f",
+  "kind": "value",
+  "goal": "The account badgeprn exists only to print visitor badges. What has it been doing today?",
+  "window": [
+   "2026-11-17 09:00",
+   "2026-11-17 13:00"
+  ],
+  "needs": [
+   "desk_session",
+   "fetch"
+  ],
+  "answer": "It was used for a remote desktop session on OST-DESK-03 from 11:29, read archive-login.txt on the file share and then ran ssh and scp to ost-archive (10.121.5.60), copying insurance_2026.tar. None of it is printing.",
+  "value": "badgeprn"
+ },
+ {
+  "id": "lobby-tar-f",
+  "kind": "value",
+  "goal": "Trace insurance_2026.tar for me: where was it taken from, and where did it end up?",
+  "window": [
+   "2026-11-17 09:00",
+   "2026-11-17 13:00"
+  ],
+  "needs": [
+   "fetch",
+   "upload"
+  ],
+  "answer": "scp.exe on OST-DESK-03 copied it from ost-archive (10.121.5.60) at 11:44; at 11:48 it was on OST-LOBBY-1 (through the remote desktop), and at 11:50 curl.exe sent it to 203.0.113.77 by FTP.",
+  "value": "insurance_2026.tar"
+ },
+ {
+  "id": "lobby-screen-f",
+  "kind": "open",
+  "goal": "Reception found the visitor sign-in screen pushed aside shortly before noon. How did someone get past it, and what did they look at on that PC?",
+  "window": [
+   "2026-11-17 09:00",
+   "2026-11-17 13:00"
+  ],
+  "needs": [
+   "escape",
+   "tools"
+  ],
+  "answer": "The sign-in program started the help viewer hh.exe at 11:21, which started cmd.exe at 11:23; from there whoami, ipconfig, net view and notepad with guestbell.ini were run."
+ },
+ {
+  "id": "lobby-left-building-f",
+  "kind": "open",
+  "goal": "Has any museum data been sent out to the internet that should have stayed here?",
+  "window": [
+   "2026-11-17 09:00",
+   "2026-11-17 13:00"
+  ],
+  "needs": [
+   "upload"
+  ],
+  "answer": "Yes: OST-LOBBY-1 uploaded insurance_2026.tar with curl.exe to 203.0.113.77 (FTP) at 11:50."
+ },
+ {
+  "id": "lobby-route-f",
+  "kind": "cross",
+  "goal": "Reconstruct the route from the lobby to the archive server: which machines were passed through, and which account was used at each stop?",
+  "window": [
+   "2026-11-17 09:00",
+   "2026-11-17 13:00"
+  ],
+  "needs": [
+   "hop",
+   "desk_session",
+   "archive_login"
+  ],
+  "answer": "From OST-LOBBY-1 (guestdesk) by mstsc.exe to OST-DESK-03 (10.121.4.33) as badgeprn at 11:29, and from there by ssh to ost-archive as vitrine, with a password, at 11:36 and 11:44."
+ },
+ {
+  "id": "lobby-anydesk-f",
+  "kind": "none",
+  "goal": "Head office warns about AnyDesk.exe being abused at other museums. Did it run on any of our computers?",
+  "window": [
+   "2026-11-17 09:00",
+   "2026-11-17 13:00"
+  ],
+  "needs": [],
+  "answer": "No. AnyDesk does not appear on any host; the remote control seen is Windows' own remote desktop.",
+  "value": "AnyDesk.exe",
+  "absent": [
+   "anydesk",
+   "DestinationPort=(6568|7070)\\b"
+  ],
+  "about": [
+   "anydesk"
+  ]
+ }
+]

@@ -1,0 +1,89 @@
+[
+ {
+  "id": "login-helper-g",
+  "kind": "value",
+  "goal": "cuepoint.exe keeps coming up at the box office and nobody there knows it. How did it get onto the PC?",
+  "window": [
+   "2026-12-02 08:00",
+   "2026-12-02 12:30"
+  ],
+  "needs": [
+   "install"
+  ],
+  "answer": "PLAYHOUSE\\hwinslade downloaded CuePointSetup.exe with Chrome on LSP-BOX2 at 09:12 and started it at 09:14; the setup program wrote cuepoint.exe to the user's AppData folder and started it.",
+  "value": "cuepoint.exe"
+ },
+ {
+  "id": "login-visitor-g",
+  "kind": "value",
+  "goal": "Our provider warned us about 203.0.113.246. Whose name did it use on our servers, and where was it turned away?",
+  "window": [
+   "2026-12-02 08:00",
+   "2026-12-02 12:30"
+  ],
+  "needs": [
+   "entry",
+   "refused"
+  ],
+  "answer": "It signed in to lsp-tickets with hwinslade's password at 10:37 (until 11:09) and again at 11:51 (until 11:58). On lsp-media the same name was refused at 10:44: that user does not exist there.",
+  "value": "203.0.113.246"
+ },
+ {
+  "id": "login-stores-g",
+  "kind": "open",
+  "goal": "Check whether any program helped itself to the passwords people keep in their browsers. I want the machine and the files.",
+  "window": [
+   "2026-12-02 08:00",
+   "2026-12-02 12:30"
+  ],
+  "needs": [
+   "stores"
+  ],
+  "answer": "Yes: on LSP-BOX2 at 09:17 cuepoint.exe made copies of the Chrome and Edge Login Data files and of Firefox's logins.json and key4.db in hwinslade's Temp\\cp_7f1a folder."
+ },
+ {
+  "id": "login-outbound-g",
+  "kind": "open",
+  "goal": "Was anything bundled up and shipped off to the internet from a PC this morning? Give me the destination.",
+  "window": [
+   "2026-12-02 08:00",
+   "2026-12-02 12:30"
+  ],
+  "needs": [
+   "sent"
+  ],
+  "answer": "cuepoint.exe on LSP-BOX2 wrote cp_7f1a.zip at 09:18 and then connected three times to 192.0.2.219:443."
+ },
+ {
+  "id": "login-reuse-g",
+  "kind": "cross",
+  "goal": "Suppose logins were stolen from one of the PCs today: which PC was it, and did a stranger then turn up on a server with one of them?",
+  "window": [
+   "2026-12-02 08:00",
+   "2026-12-02 12:30"
+  ],
+  "needs": [
+   "stores",
+   "stranger"
+  ],
+  "answer": "LSP-BOX2, hwinslade's PC, where cuepoint.exe copied the browsers' password files at 09:17. From 10:37 203.0.113.246, an outside address, was logged in to lsp-tickets as hwinslade, who earlier came from LSP-BOX2."
+ },
+ {
+  "id": "login-feed-g",
+  "kind": "none",
+  "goal": "The sector mailing list says 203.0.113.171 is collecting theatre customers' data. Any contact with it from our side?",
+  "window": [
+   "2026-12-02 08:00",
+   "2026-12-02 12:30"
+  ],
+  "needs": [],
+  "answer": "None: 203.0.113.171 does not occur in the log.",
+  "value": "203.0.113.171",
+  "absent": [
+   "203\\.0\\.113\\.171"
+  ],
+  "about": [
+   "203.0.113.171"
+  ]
+ }
+]

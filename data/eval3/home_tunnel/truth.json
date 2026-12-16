@@ -1,0 +1,67 @@
+{
+ "scenario": "home_tunnel",
+ "story": "An engineer's PC, CRA-LAB-11, keeps a reverse SSH tunnel to his machine at home (203.0.113.58) so that he can use its desktop from there. While he is in a workshop somebody comes in through it, searches his documents for passwords, goes on to cra-build with his key and to cra-depot as drawoffice, copies driver-set.tgz down, and leaves a second tunnel to 192.0.2.171.",
+ "window": [
+  "2026-11-18 08:30",
+  "2026-11-18 13:00"
+ ],
+ "lines": 808,
+ "parts": {
+  "tunnel": [
+   48,
+   49,
+   350,
+   739
+  ],
+  "entry": [
+   454,
+   455
+  ],
+  "snoop": [
+   466,
+   476
+  ],
+  "second_tunnel": [
+   575,
+   576,
+   577,
+   581,
+   582
+  ],
+  "build_login": [
+   482,
+   484,
+   557,
+   559
+  ],
+  "depot_login": [
+   509,
+   510
+  ]
+ },
+ "marks": {
+  "tunnel": [
+   "4100:",
+   "evening.cmd"
+  ],
+  "entry": [
+   "rdpclip",
+   "3389"
+  ],
+  "snoop": [
+   "findstr",
+   "servers.txt"
+  ],
+  "second_tunnel": [
+   "192.0.2.171",
+   "id_spare"
+  ],
+  "build_login": [
+   "cra-build",
+   "10.126.3.20"
+  ],
+  "depot_login": [
+   "drawoffice"
+  ]
+ }
+}

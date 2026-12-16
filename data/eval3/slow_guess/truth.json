@@ -1,0 +1,183 @@
+{
+ "scenario": "slow_guess",
+ "story": "An outside address guesses slowly on twenty names at a ferry line; tkarvonen's account gives way and is used from a second address on smf-crew, smf-booking and the Windows roster server.",
+ "window": [
+  "2026-11-12 06:00",
+  "2026-11-12 11:00"
+ ],
+ "lines": 925,
+ "parts": {
+  "guesses": [
+   7,
+   16,
+   20,
+   32,
+   40,
+   56,
+   71,
+   83,
+   91,
+   101,
+   117,
+   129,
+   140,
+   157,
+   168,
+   189,
+   209,
+   225,
+   244,
+   266,
+   288,
+   316,
+   331,
+   351,
+   369,
+   387,
+   405,
+   427,
+   448,
+   467,
+   484,
+   503,
+   522,
+   549,
+   591,
+   615,
+   630,
+   657,
+   674
+  ],
+  "guessed_names": [
+   7,
+   16,
+   20,
+   32,
+   40,
+   56,
+   71,
+   83,
+   91,
+   101,
+   117,
+   129,
+   140,
+   157,
+   168,
+   189,
+   209,
+   225,
+   244,
+   266,
+   288,
+   316,
+   331,
+   351,
+   369,
+   387,
+   405,
+   427,
+   448,
+   467,
+   484,
+   503,
+   522,
+   549,
+   591,
+   615,
+   630,
+   657,
+   674
+  ],
+  "gave_way": [
+   571
+  ],
+  "own_logins": [
+   293,
+   830
+  ],
+  "foreign_logins": [
+   571,
+   648,
+   671
+  ],
+  "back_in": [
+   648,
+   801,
+   802
+  ],
+  "onward": [
+   671
+  ],
+  "on_roster": [
+   705,
+   712,
+   713,
+   732,
+   733,
+   744
+  ],
+  "searched": [
+   705,
+   712,
+   713
+  ],
+  "zipped": [
+   732,
+   733
+  ]
+ },
+ "marks": {
+  "guesses": [
+   "198.51.100.214"
+  ],
+  "guessed_names": [
+   "tkarvonen",
+   "bferreira",
+   "jhalloran",
+   "gstrand",
+   "aokonjo",
+   "mhendry",
+   "cdubois",
+   "lsorensen",
+   "rpatel",
+   "ewhitmore",
+   "nkowalski",
+   "sdonnelly",
+   "hlindgren",
+   "pmoreau",
+   "vromano",
+   "kbauer",
+   "ifitzroy",
+   "zabadi",
+   "ocallahan",
+   "dmercier"
+  ],
+  "gave_way": [
+   "tkarvonen"
+  ],
+  "own_logins": [
+   "10.104.6.31"
+  ],
+  "foreign_logins": [
+   "198.51.100.214",
+   "192.0.2.117",
+   "10.104.2.12"
+  ],
+  "back_in": [
+   "192.0.2.117"
+  ],
+  "onward": [
+   "10.104.2.12"
+  ],
+  "on_roster": [
+   "tkarvonen"
+  ],
+  "searched": [
+   "D:\\Crew\\Documents"
+  ],
+  "zipped": [
+   "cx.zip"
+  ]
+ }
+}

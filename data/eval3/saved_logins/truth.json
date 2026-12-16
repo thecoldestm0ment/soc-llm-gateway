@@ -1,0 +1,65 @@
+{
+ "scenario": "saved_logins",
+ "story": "A download at the box office (LSP-BOX2, hwinslade) brings cuepoint.exe, which copies three browsers' password stores and sends them out; later an outside address logs in to lsp-tickets as hwinslade and fails on lsp-media.",
+ "window": [
+  "2026-12-02 08:00",
+  "2026-12-02 12:30"
+ ],
+ "lines": 742,
+ "parts": {
+  "install": [
+   196,
+   198,
+   200,
+   201
+  ],
+  "stores": [
+   214,
+   215,
+   216,
+   217
+  ],
+  "sent": [
+   221,
+   223,
+   224
+  ],
+  "entry": [
+   441,
+   648
+  ],
+  "refused": [
+   455,
+   456,
+   457,
+   458
+  ],
+  "stranger": [
+   441,
+   648
+  ]
+ },
+ "marks": {
+  "install": [
+   "CuePointSetup.exe"
+  ],
+  "stores": [
+   "Login Data",
+   "logins.json",
+   "key4.db"
+  ],
+  "sent": [
+   "192.0.2.219"
+  ],
+  "entry": [
+   "hwinslade"
+  ],
+  "refused": [
+   "lsp-media",
+   "invalid user hwinslade"
+  ],
+  "stranger": [
+   "203.0.113.246"
+  ]
+ }
+}

@@ -1,0 +1,86 @@
+{
+ "scenario": "disc_image",
+ "story": "A mailed disc image on CV-CLAIMS-07 starts the signed fernview.exe, which loads the planted glyphcore.dll, reports to 198.51.100.77, looks up accounts and shares, and logs in to cv-docs as mthorsby.",
+ "window": [
+  "2026-11-03 08:00",
+  "2026-11-03 12:00"
+ ],
+ "lines": 737,
+ "parts": {
+  "arrival": [
+   267
+  ],
+  "launch": [
+   271
+  ],
+  "planted": [
+   273
+  ],
+  "beacon": [
+   274,
+   291,
+   314,
+   328,
+   352,
+   373,
+   388,
+   416,
+   432,
+   445,
+   460,
+   481,
+   494,
+   508,
+   517,
+   540,
+   562,
+   583,
+   598,
+   627,
+   649,
+   667,
+   689,
+   702,
+   720
+  ],
+  "lookups": [
+   325,
+   330,
+   335,
+   344
+  ],
+  "hop": [
+   510
+  ],
+  "docs_login": [
+   511
+  ]
+ },
+ "marks": {
+  "arrival": [
+   "OUTLOOK.EXE",
+   "Content.Outlook"
+  ],
+  "launch": [
+   "fernview.exe"
+  ],
+  "planted": [
+   "glyphcore.dll"
+  ],
+  "beacon": [
+   "fernview.exe"
+  ],
+  "lookups": [
+   "whoami",
+   "net group",
+   "net user",
+   "net view"
+  ],
+  "hop": [
+   "10.81.1.40"
+  ],
+  "docs_login": [
+   "mthorsby"
+  ]
+ }
+}

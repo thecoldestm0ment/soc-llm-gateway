@@ -1,0 +1,102 @@
+[
+ {
+  "id": "bad-addr-e",
+  "kind": "value",
+  "goal": "The firewall team asks about 192.0.2.88. Which of our machines have been talking to it, and with what program?",
+  "window": [
+   "2026-11-10 08:00",
+   "2026-11-10 12:30"
+  ],
+  "needs": [
+   "calls_bench",
+   "calls_cad",
+   "calls_bill"
+  ],
+  "answer": "QDL-BENCH-1, QDL-CAD-2 and QDL-BILL-1, 57 connections to port 8443 from about 08:47 until the end, all by crownbook.exe from its app-5.8.1 folder.",
+  "value": "192.0.2.88"
+ },
+ {
+  "id": "bad-bill-e",
+  "kind": "value",
+  "goal": "Patient statements are kept on QDL-BILL-1. Has anything been done to them today that the billing clerk would not do?",
+  "window": [
+   "2026-11-10 08:00",
+   "2026-11-10 12:30"
+  ],
+  "needs": [
+   "packed"
+  ],
+  "answer": "At 10:37 crownbook.exe listed C:\\Billing\\Statements with cmd.exe and at 10:38 had tar.exe pack it into C:\\ProgramData\\cbtmp\\st-q4.tar; three extra connections to 192.0.2.88 follow at 10:40, so they probably left.",
+  "value": "QDL-BILL-1"
+ },
+ {
+  "id": "bad-split-e",
+  "kind": "open",
+  "goal": "Some PCs keep calling the same strange outside address all morning while others that run our case-tracking program never do. What is different about them?",
+  "window": [
+   "2026-11-10 08:00",
+   "2026-11-10 12:30"
+  ],
+  "needs": [
+   "new_build",
+   "old_build"
+  ],
+  "answer": "The callers run Crownbook 5.8.1 (QDL-BENCH-1, QDL-CAD-2, QDL-BILL-1; signed in from 08:41 on), the quiet ones still 5.8.0 (QDL-FRONT-4, QDL-BENCH-3; they checked for updates before 08:10)."
+ },
+ {
+  "id": "bad-lib-e",
+  "kind": "open",
+  "goal": "Does the latest version of our own lab software bring in a component that the version before it did not have?",
+  "window": [
+   "2026-11-10 08:00",
+   "2026-11-10 12:30"
+  ],
+  "needs": [
+   "library"
+  ],
+  "answer": "Yes: cbsync.dll, unsigned, written by the updater into app-5.8.1 and loaded by crownbook.exe on the three updated PCs; 5.8.0 loads only cbcore.dll and cbview.dll."
+ },
+ {
+  "id": "bad-origin-e",
+  "kind": "cross",
+  "goal": "That poisoned update was handed out by something of ours. Trace it back from an affected PC and tell me who had been in there shortly before the first one picked it up.",
+  "window": [
+   "2026-11-10 08:00",
+   "2026-11-10 12:30"
+  ],
+  "needs": [
+   "fetched",
+   "outsider"
+  ],
+  "answer": "cbfetch.exe fetched it from qdl-updates (10.101.2.15), first on QDL-BENCH-1 at about 08:44. From 08:16 to 08:29 the release account crownrel was signed in there with its key from the outside address 198.51.100.171; its other logins come from 10.101.3.40."
+ },
+ {
+  "id": "bad-hop-e",
+  "kind": "none",
+  "goal": "From the infected PCs, did anyone move on to another workstation, say by taking over its screen remotely?",
+  "window": [
+   "2026-11-10 08:00",
+   "2026-11-10 12:30"
+  ],
+  "needs": [],
+  "answer": "No. There is no remote desktop or remote shell program, and no PC connects to another PC.",
+  "absent": [
+   "DestinationPort=(3389|5900|598[56])\\b",
+   "mstsc\\.exe|psexec|winrs|wsmprovhost|vnc|rdpclip|teamviewer|anydesk",
+   "DestinationIp=10\\.101\\.(5|10|12)\\."
+  ],
+  "about": [
+   "remote desktop",
+   "rdp",
+   "3389",
+   "mstsc",
+   "lateral",
+   "another workstation",
+   "other workstation",
+   "another pc",
+   "remote control",
+   "remote access",
+   "vnc"
+  ]
+ }
+]

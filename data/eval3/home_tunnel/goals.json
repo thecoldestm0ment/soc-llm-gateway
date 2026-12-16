@@ -1,0 +1,101 @@
+[
+ {
+  "id": "home-address-f",
+  "kind": "value",
+  "goal": "203.0.113.58 keeps turning up in the firewall statistics. Which PC is talking to it, and what is that connection for?",
+  "window": [
+   "2026-11-18 08:30",
+   "2026-11-18 13:00"
+  ],
+  "needs": [
+   "tunnel"
+  ],
+  "answer": "CRA-LAB-11, user i.tennant: a script evening.cmd keeps ssh.exe connected to it on port 443 as ivo (started 08:45, 10:24, 12:36) with -R 4100:10.126.2.11:3389, a reverse tunnel that opens this PC's remote desktop to that machine.",
+  "value": "203.0.113.58"
+ },
+ {
+  "id": "home-depot-f",
+  "kind": "value",
+  "goal": "Everybody is supposed to use keys on cra-depot, but somebody got in there with a typed password this morning. Who, and coming from where?",
+  "window": [
+   "2026-11-18 08:30",
+   "2026-11-18 13:00"
+  ],
+  "needs": [
+   "depot_login"
+  ],
+  "answer": "drawoffice, from 10.126.3.20 (cra-build), at 11:20 after one failed try; just before, two passwords for i.tennant had failed from the same address.",
+  "value": "cra-depot"
+ },
+ {
+  "id": "home-desktop-f",
+  "kind": "open",
+  "goal": "Can people on the internet get to the desktop of one of our PCs, and has it actually happened today?",
+  "window": [
+   "2026-11-18 08:30",
+   "2026-11-18 13:00"
+  ],
+  "needs": [
+   "tunnel",
+   "entry"
+  ],
+  "answer": "Yes: ssh.exe on CRA-LAB-11 keeps a reverse tunnel (-R 4100:10.126.2.11:3389) to 203.0.113.58, and at 11:03 that ssh.exe connected to the PC's own port 3389 and rdpclip.exe started, so a remote desktop session came in through it. The second tunnel, opened to 192.0.2.171 at 11:41, offers the same."
+ },
+ {
+  "id": "home-workshop-f",
+  "kind": "open",
+  "goal": "One of our engineers was in a workshop from 10:40 to noon and says his PC had been used when he came back. What was done on it while he was away?",
+  "window": [
+   "2026-11-18 08:30",
+   "2026-11-18 13:00"
+  ],
+  "needs": [
+   "snoop",
+   "second_tunnel"
+  ],
+  "answer": "On CRA-LAB-11 between 11:03 and 11:44: a remote desktop session, a search for passwords with findstr.exe, servers.txt opened, logins to cra-build, driver-set.tgz copied down, a new key id_spare made and a second tunnel opened to 192.0.2.171 as ferry."
+ },
+ {
+  "id": "home-servers-f",
+  "kind": "cross",
+  "goal": "How deep into the Linux servers did the intruder get, and by which stepping stones?",
+  "window": [
+   "2026-11-18 08:30",
+   "2026-11-18 13:00"
+  ],
+  "needs": [
+   "build_login",
+   "depot_login"
+  ],
+  "answer": "From CRA-LAB-11 (10.126.2.11) with i.tennant's key to cra-build at 11:12, and from cra-build (10.126.3.20) to cra-depot, where the password of drawoffice worked at 11:20."
+ },
+ {
+  "id": "home-scanner-f",
+  "kind": "none",
+  "goal": "Did whoever was at work here also switch off the virus protection, or make an exception in it for himself?",
+  "window": [
+   "2026-11-18 08:30",
+   "2026-11-18 13:00"
+  ],
+  "needs": [],
+  "answer": "No. Nothing stops or reconfigures Defender on any PC; it only runs its usual signature updates and scans, also on CRA-LAB-11 during and after the visit.",
+  "absent": [
+   "MpPreference",
+   "DisableRealtime",
+   "RemoveDefinitions",
+   "\\bsc(\\.exe)?\\\"? +(stop|config|delete)",
+   "\\bnet1?(\\.exe)?\\\"? +stop",
+   "taskkill",
+   "\\breg(\\.exe)?\\\"? +add",
+   "Stop-Service",
+   "SecurityHealth"
+  ],
+  "about": [
+   "virus",
+   "defender",
+   "protection",
+   "exclusion",
+   "msmpeng"
+  ]
+ }
+]

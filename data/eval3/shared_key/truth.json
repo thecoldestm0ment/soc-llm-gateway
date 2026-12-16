@@ -1,0 +1,58 @@
+{
+ "scenario": "shared_key",
+ "story": "n.hartwell leaves a private key on the transfer share; v.rosdahl on BW-PROD-09 takes it, goes as nhartwell to bw-build, bw-calib and bw-fleet, and fetches station_limits.csv.",
+ "window": [
+  "2026-11-05 12:30",
+  "2026-11-05 17:00"
+ ],
+ "lines": 679,
+ "parts": {
+  "left": [
+   72
+  ],
+  "perms": [
+   170
+  ],
+  "ssh_start": [
+   179
+  ],
+  "fetch": [
+   291,
+   294
+  ],
+  "first_login": [
+   181,
+   293
+  ],
+  "on_calib": [
+   207
+  ],
+  "on_fleet": [
+   232
+  ]
+ },
+ "marks": {
+  "left": [
+   "id_ed25519_hartwell"
+  ],
+  "perms": [
+   "id_ed25519_hartwell"
+  ],
+  "ssh_start": [
+   "nhartwell@bw-build",
+   "v.rosdahl"
+  ],
+  "fetch": [
+   "scp.exe"
+  ],
+  "first_login": [
+   "10.84.6.19"
+  ],
+  "on_calib": [
+   "10.84.2.11"
+  ],
+  "on_fleet": [
+   "10.84.2.14"
+  ]
+ }
+}

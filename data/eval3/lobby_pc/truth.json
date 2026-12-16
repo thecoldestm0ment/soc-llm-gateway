@@ -1,0 +1,70 @@
+{
+ "scenario": "lobby_pc",
+ "story": "A visitor opens the badge printer's help from the sign-in screen of OST-LOBBY-1, gets a command prompt out of the help viewer and finds the badge printing account badgeprn in the program's settings. With it he opens a remote desktop on OST-DESK-03 while its user is at lunch, finds the archive's login there, copies insurance_2026.tar from ost-archive and sends it from the lobby PC to 203.0.113.77 with curl.",
+ "window": [
+  "2026-11-17 09:00",
+  "2026-11-17 13:00"
+ ],
+ "lines": 870,
+ "parts": {
+  "escape": [
+   511,
+   513
+  ],
+  "tools": [
+   519,
+   520,
+   527
+  ],
+  "hop": [
+   536,
+   537
+  ],
+  "desk_session": [
+   541,
+   551
+  ],
+  "archive_login": [
+   568,
+   569,
+   598
+  ],
+  "fetch": [
+   596,
+   597,
+   599
+  ],
+  "upload": [
+   618,
+   619,
+   620
+  ]
+ },
+ "marks": {
+  "escape": [
+   "hh.exe"
+  ],
+  "tools": [
+   "whoami",
+   "ipconfig",
+   "guestbell.ini"
+  ],
+  "hop": [
+   "mstsc.exe"
+  ],
+  "desk_session": [
+   "rdpclip",
+   "archive-login.txt"
+  ],
+  "archive_login": [
+   "vitrine"
+  ],
+  "fetch": [
+   "scp.exe"
+  ],
+  "upload": [
+   "curl.exe",
+   "203.0.113.77"
+  ]
+ }
+}
